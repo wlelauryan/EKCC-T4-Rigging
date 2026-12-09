@@ -66,15 +66,25 @@
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+    /* Mobile Landscape Optimization: keep canvases comfortably within viewport height */
+    @media (orientation: landscape) and (max-height: 560px) and (max-width: 1023px) {
+      #canvasWrapperA,
+      #canvasWrapperB {
+        aspect-ratio: auto !important;
+        height: min(76dvh, 420px);
+        min-height: 220px;
+      }
+    }
   </style>
 </head>
-<body class="min-h-[100dvh] lg:h-screen flex flex-col overflow-y-auto lg:overflow-hidden bg-slate-950 text-slate-100">
+<body class="min-h-[100dvh] lg:h-[100dvh] flex flex-col overflow-y-auto lg:overflow-hidden bg-slate-950 text-slate-100">
 
   <!-- TOP NAVIGATION BAR -->
   <header class="bg-slate-900/95 border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shrink-0">
     <div class="flex items-center gap-2.5 min-w-0">
       <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
-        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <svg width="20" height="20" class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 18h16M8 6v12m8-12v12M8 12h8" />
         </svg>
       </div>
@@ -91,6 +101,9 @@
 
     <!-- Action Buttons -->
     <div class="flex flex-wrap items-center gap-1.5">
+      <button id="btnOpenLoadCalc" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center gap-1 shadow-sm">
+        <span>⚖️ 吊點計算</span>
+      </button>
       <button id="btnAddExtraHoist" class="px-2.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold transition flex items-center gap-1 shadow-sm">
         <span>+ 外加吊機</span>
       </button>
@@ -190,6 +203,7 @@
             <g class="layer-tp"></g>
             <g class="layer-beams"></g>
             <g class="layer-spacing pointer-events-none"></g>
+            <g class="layer-object-preview pointer-events-none"></g>
             <g class="layer-highlights pointer-events-none"></g>
             <g class="layer-hoists"></g>
             <g class="layer-tooltip pointer-events-none"></g>
@@ -227,6 +241,7 @@
             <g class="layer-tp"></g>
             <g class="layer-beams"></g>
             <g class="layer-spacing pointer-events-none"></g>
+            <g class="layer-object-preview pointer-events-none"></g>
             <g class="layer-highlights pointer-events-none"></g>
             <g class="layer-hoists"></g>
             <g class="layer-tooltip pointer-events-none"></g>
@@ -236,7 +251,7 @@
         <!-- Floating Zoom & Pan Toolbar -->
         <div id="zoomToolbar" class="absolute bottom-2.5 right-2.5 sm:bottom-4 sm:right-4 z-20 flex items-center gap-0.5 sm:gap-1 p-1 sm:p-1.5 rounded-xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-2xl select-none">
           <button id="btnPanMode" class="p-1.5 sm:p-2 rounded-lg text-slate-300 hover:bg-slate-800 transition" title="切換平移模式 (或按住 Space 拖曳)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <svg width="16" height="16" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11" />
             </svg>
           </button>
@@ -245,7 +260,7 @@
           <button id="btnZoomResetPct" class="px-2 py-1 rounded-lg text-sky-300 hover:bg-slate-800 font-mono text-xs font-semibold min-w-[48px] text-center transition" title="重設為 100%">100%</button>
           <button id="btnZoomIn" class="px-2 py-1 rounded-lg text-slate-200 hover:bg-slate-800 font-mono text-sm font-bold transition" title="放大 (+)">+</button>
           <button id="btnZoomFit" class="p-2 rounded-lg text-slate-300 hover:bg-slate-800 transition" title="重設雙圖視圖 (0)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <svg width="16" height="16" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4" />
             </svg>
           </button>
@@ -267,8 +282,9 @@
     <!-- RIGHT: CONTROL, TRANSITION PLANNER & LOG SIDEBAR -->
     <aside class="w-full lg:w-[390px] xl:w-[420px] bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col min-h-[380px] lg:min-h-0 lg:h-full shrink-0">
       <!-- Tab Navigation -->
-      <nav class="grid grid-cols-5 border-b border-slate-800 bg-slate-950/60 text-xs font-semibold shrink-0">
+      <nav class="grid grid-cols-6 border-b border-slate-800 bg-slate-950/60 text-[11px] font-semibold shrink-0">
         <button data-tab="inspector" class="tab-btn py-2.5 text-center border-b-2 transition">屬性</button>
+        <button data-tab="loadcalc" class="tab-btn py-2.5 text-center border-b-2 transition">吊點計算</button>
         <button data-tab="transition" class="tab-btn py-2.5 text-center border-b-2 transition">A➔B步驟</button>
         <button data-tab="plan" class="tab-btn py-2.5 text-center border-b-2 transition">清單<span id="badgePendingPlan" class="ml-0.5 text-[10px] font-mono"></span></button>
         <button data-tab="logs" class="tab-btn py-2.5 text-center border-b-2 transition">記錄</button>
@@ -281,7 +297,105 @@
         <!-- TAB 1: INSPECTOR -->
         <section id="tab-inspector" class="tab-panel space-y-3"></section>
 
-        <!-- TAB 2: A -> B MINIMUM STEPS TRANSITION PLANNER -->
+        <!-- TAB 2: OBJECT LOAD & RIGGING POINT CALCULATOR -->
+        <section id="tab-loadcalc" class="tab-panel hidden space-y-3">
+          <div class="bg-slate-800/80 border border-indigo-500/50 rounded-xl p-3 space-y-2.5 text-xs">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-indigo-300 flex items-center gap-1.5">⚖️ 物件吊點與負重建議</h3>
+              <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                <input id="lcShowOverlay" type="checkbox" checked class="accent-indigo-400" />
+                <span>圖面預覽</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">物件名稱</label>
+                <input id="lcName" type="text" value="主舞台桁架 / 燈箱" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">物件類型</label>
+                <select id="lcShape" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-100 focus:border-indigo-500 focus:outline-none">
+                  <option value="rect" selected>矩形平面 / 框形桁架</option>
+                  <option value="linear">線性長條 / 燈桿</option>
+                  <option value="point">集中重物 (單點/雙點)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">長度 X (m)</label>
+                <input id="lcLenX" type="number" min="0.2" max="20.4" step="0.1" value="6.0" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">闊度 Y (m)</label>
+                <input id="lcWidY" type="number" min="0.2" max="14.4" step="0.1" value="3.0" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">總重量 (kg)</label>
+                <input id="lcWeight" type="number" min="10" max="20000" step="10" value="1800" class="w-full bg-slate-900 border border-indigo-500/60 rounded-lg px-2 py-1.5 font-mono font-bold text-amber-300 focus:border-indigo-400 focus:outline-none" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">放置中心 X (0–21m)</label>
+                <input id="lcCenterX" type="number" min="0.5" max="20.5" step="0.1" value="10.5" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">放置中心 Y (0–15m)</label>
+                <input id="lcCenterY" type="number" min="0.5" max="14.5" step="0.1" value="7.5" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">單點 SWL</label>
+                <select id="lcSwl" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-slate-100 focus:border-indigo-500 focus:outline-none">
+                  <option value="500">500 kg</option>
+                  <option value="1000" selected>1000 kg (原生)</option>
+                  <option value="2000">2000 kg</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">安全上限 %</label>
+                <select id="lcSafetyPct" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-slate-100 focus:border-indigo-500 focus:outline-none">
+                  <option value="0.7">70%</option>
+                  <option value="0.8" selected>80% (建議)</option>
+                  <option value="0.9">90%</option>
+                  <option value="1.0">100%</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">最大跨距 (m)</label>
+                <input id="lcMaxSpan" type="number" min="1.0" max="12.0" step="0.5" value="6.0" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+
+            <details class="bg-slate-900/60 border border-slate-700/70 rounded-lg px-2.5 py-1.5">
+              <summary class="text-[11px] text-slate-300 cursor-pointer select-none font-medium">進階：重心偏移量 ΔX / ΔY（預設 0 表示均勻分佈）</summary>
+              <div class="grid grid-cols-2 gap-2 pt-2 pb-1">
+                <div>
+                  <label class="block text-[10px] text-slate-400 mb-0.5">重心偏移 ΔX (m)</label>
+                  <input id="lcCogX" type="number" step="0.1" value="0.0" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-slate-100" />
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400 mb-0.5">重心偏移 ΔY (m)</label>
+                  <input id="lcCogY" type="number" step="0.1" value="0.0" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-slate-100" />
+                </div>
+              </div>
+            </details>
+
+            <button id="btnCalcRiggingPoints" class="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition shadow">
+              計算建議吊點與承重分佈
+            </button>
+          </div>
+
+          <div id="lcResultContainer" class="space-y-2.5"></div>
+        </section>
+
+        <!-- TAB 3: A -> B MINIMUM STEPS TRANSITION PLANNER -->
         <section id="tab-transition" class="tab-panel hidden space-y-3">
           <div class="bg-slate-800/80 border border-amber-500/40 rounded-xl p-3 space-y-2.5 text-xs">
             <div class="flex items-center justify-between">
@@ -696,6 +810,10 @@
         activeStepIdx: -1,
         savedSteps: 0,
         calculated: false
+      },
+      loadCalc: {
+        showOverlay: true,
+        result: null
       }
     };
 
@@ -1545,8 +1663,93 @@
       renderZones(svg, planKey);
       renderTransferPoints(svg, planKey);
       renderBeams(svg, planKey);
+      renderObjectPreview(svg, planKey);
       renderHighlights(svg, planKey);
       renderHoists(svg, planKey);
+    }
+
+    function renderObjectPreview(svg, planKey) {
+      const g = svg.querySelector('.layer-object-preview');
+      if (!g) return;
+      g.innerHTML = '';
+      if (!ui.loadCalc.showOverlay || !ui.loadCalc.result) return;
+
+      const res = ui.loadCalc.result;
+      const xMinM = clamp(res.centerX - res.lenX / 2, 0, VENUE_LEN_X);
+      const xMaxM = clamp(res.centerX + res.lenX / 2, 0, VENUE_LEN_X);
+      const yMinM = clamp(res.centerY - res.widY / 2, 0, VENUE_WID_Y);
+      const yMaxM = clamp(res.centerY + res.widY / 2, 0, VENUE_WID_Y);
+
+      const sx1 = meterToSvgX(xMinM);
+      const sx2 = meterToSvgX(xMaxM);
+      const rectX = Math.min(sx1, sx2);
+      const rectW = Math.max(8, Math.abs(sx2 - sx1));
+
+      const sy1 = SVG_Y_TOP + (yMinM / VENUE_WID_Y) * SVG_SPAN_H;
+      const sy2 = SVG_Y_TOP + (yMaxM / VENUE_WID_Y) * SVG_SPAN_H;
+      const rectY = Math.min(sy1, sy2);
+      const rectH = Math.max(8, Math.abs(sy2 - sy1));
+
+      // Object Footprint Box
+      g.appendChild(svgEl('rect', {
+        x: rectX, y: rectY, width: rectW, height: rectH, rx: 5,
+        fill: 'rgba(99, 102, 241, 0.16)',
+        stroke: '#818cf8', 'stroke-width': '2.2', 'stroke-dasharray': '6 4'
+      }));
+
+      // Object Label
+      g.appendChild(svgEl('text', {
+        x: rectX + rectW / 2, y: Math.max(SVG_Y_TOP + 14, rectY - 6),
+        'text-anchor': 'middle', fill: '#c7d2fe',
+        'font-size': '10.5', 'font-weight': '700', 'font-family': 'JetBrains Mono, sans-serif',
+        style: 'paint-order: stroke; stroke: #090f1d; stroke-width: 3px;'
+      }, `${res.name} (${res.lenX.toFixed(1)}×${res.widY.toFixed(1)}m · ${res.weight}kg)`));
+
+      // Center of Gravity (CoG) Crosshair
+      const cogSvgX = meterToSvgX(clamp(res.cogAbsX, 0, VENUE_LEN_X));
+      const cogSvgY = SVG_Y_TOP + (clamp(res.cogAbsY, 0, VENUE_WID_Y) / VENUE_WID_Y) * SVG_SPAN_H;
+      g.appendChild(svgEl('circle', {
+        cx: cogSvgX, cy: cogSvgY, r: 5,
+        fill: '#f59e0b', stroke: '#fef3c7', 'stroke-width': '1.5'
+      }));
+      g.appendChild(svgEl('line', {
+        x1: cogSvgX - 9, y1: cogSvgY, x2: cogSvgX + 9, y2: cogSvgY,
+        stroke: '#fbbf24', 'stroke-width': '1.5'
+      }));
+      g.appendChild(svgEl('line', {
+        x1: cogSvgX, y1: cogSvgY - 9, x2: cogSvgX, y2: cogSvgY + 9,
+        stroke: '#fbbf24', 'stroke-width': '1.5'
+      }));
+
+      // Suggested Rigging Points with Per-Point Load Badges
+      res.points.forEach(pt => {
+        const px = meterToSvgX(pt.x);
+        const py = beamLocalYToSvgY(pt.zone, pt.localY);
+        const strokeCol = pt.status === 'overload' ? '#f87171' : (pt.status === 'high' ? '#fbbf24' : '#34d399');
+        const fillCol = pt.status === 'overload' ? 'rgba(153, 27, 27, 0.92)' : (pt.status === 'high' ? 'rgba(120, 53, 15, 0.92)' : 'rgba(6, 78, 59, 0.92)');
+
+        g.appendChild(svgEl('circle', {
+          cx: px, cy: py, r: 15,
+          fill: 'none', stroke: strokeCol, 'stroke-width': '2.2', 'stroke-dasharray': '3 2'
+        }));
+        g.appendChild(svgEl('circle', {
+          cx: px, cy: py, r: 4.5,
+          fill: strokeCol
+        }));
+
+        const label = `${pt.label}: ${Math.round(pt.loadKg)}kg`;
+        const lw = Math.max(66, label.length * 6.5 + 12);
+        const lx = clamp(px - lw / 2, SVG_X_LEFT, SVG_X_RIGHT - lw);
+        const ly = py - 29;
+        g.appendChild(svgEl('rect', {
+          x: lx, y: ly, width: lw, height: 17, rx: 4,
+          fill: fillCol, stroke: strokeCol, 'stroke-width': '1.1'
+        }));
+        g.appendChild(svgEl('text', {
+          x: lx + lw / 2, y: ly + 11.8, 'text-anchor': 'middle',
+          fill: '#f8fafc', 'font-size': '9.5', 'font-family': 'JetBrains Mono, monospace', 'font-weight': '700'
+        }, label));
+      });
     }
 
     function renderSVG() {
@@ -1555,7 +1758,489 @@
     }
 
     // =========================================================================
-    // POINTER / DRAG / ZOOM / PAN INTERACTION (BOTH PLAN A & PLAN B)
+    // OBJECT LOAD & RIGGING POINT ADVISOR ENGINE
+    // =========================================================================
+    function calculateObjectRiggingPlan() {
+      const name = (document.getElementById('lcName').value || '吊掛物件').trim();
+      const shape = document.getElementById('lcShape').value || 'rect';
+      const lenX = clamp(parseFloat(document.getElementById('lcLenX').value) || 1.0, 0.2, 20.4);
+      const widY = shape === 'linear'
+        ? clamp(parseFloat(document.getElementById('lcWidY').value) || 0.4, 0.2, 1.0)
+        : clamp(parseFloat(document.getElementById('lcWidY').value) || 1.0, 0.2, 14.4);
+      const weight = Math.max(1, parseFloat(document.getElementById('lcWeight').value) || 500);
+      const centerX = clamp(parseFloat(document.getElementById('lcCenterX').value) || 10.5, 0.5, 20.5);
+      const centerY = clamp(parseFloat(document.getElementById('lcCenterY').value) || 7.5, 0.5, 14.5);
+      const swl = parseFloat(document.getElementById('lcSwl').value) || 1000;
+      const safetyPct = parseFloat(document.getElementById('lcSafetyPct').value) || 0.8;
+      const maxSpan = clamp(parseFloat(document.getElementById('lcMaxSpan').value) || 6.0, 1.0, 12.0);
+      const cogX = parseFloat(document.getElementById('lcCogX').value) || 0;
+      const cogY = parseFloat(document.getElementById('lcCogY').value) || 0;
+
+      const safeCapPerPoint = swl * safetyPct;
+      const minPtsByWeight = Math.max(1, Math.ceil(weight / safeCapPerPoint));
+
+      // Determine grid counts nx (along X) and ny (along Y)
+      let nx = 1;
+      let ny = 1;
+
+      if (shape === 'point') {
+        nx = minPtsByWeight <= 1 ? 1 : Math.min(5, minPtsByWeight);
+        ny = 1;
+        if (minPtsByWeight > 5) {
+          nx = Math.ceil(Math.sqrt(minPtsByWeight));
+          ny = Math.ceil(minPtsByWeight / nx);
+        }
+      } else if (shape === 'linear') {
+        ny = 1;
+        nx = Math.max(2, Math.ceil(lenX / maxSpan) + 1, minPtsByWeight);
+      } else {
+        nx = lenX >= 0.8 ? Math.max(2, Math.ceil(lenX / maxSpan) + 1) : 1;
+        ny = widY >= 0.8 ? Math.max(2, Math.ceil(widY / maxSpan) + 1) : 1;
+        while (nx * ny < minPtsByWeight) {
+          if (lenX / nx >= widY / ny) nx++;
+          else ny++;
+        }
+      }
+
+      // Compute usable pick-point span (small inset for realistic truss pick points, respecting 0.60m clearance)
+      const insetX = nx > 1 ? Math.min(0.4, lenX * 0.08) : 0;
+      const insetY = ny > 1 ? Math.min(0.3, widY * 0.08) : 0;
+      const spanX = Math.max(nx > 1 ? (nx - 1) * MIN_BEAM_CLEARANCE : 0, lenX - insetX * 2);
+      const spanY = Math.max(ny > 1 ? (ny - 1) * MIN_HOIST_CLEARANCE : 0, widY - insetY * 2);
+
+      // Generate coordinates
+      const rawPoints = [];
+      let pIdx = 1;
+      for (let iy = 0; iy < ny; iy++) {
+        const yOff = ny === 1 ? 0 : (-spanY / 2) + (iy / (ny - 1)) * spanY;
+        const absY = clamp(round2(centerY + yOff), 0.1, VENUE_WID_Y - 0.1);
+        for (let ix = 0; ix < nx; ix++) {
+          const xOff = nx === 1 ? 0 : (-spanX / 2) + (ix / (nx - 1)) * spanX;
+          const absX = clamp(round1(centerX + xOff), BEAM_MIN_X, BEAM_MAX_X);
+          const zone = clamp(Math.floor(absY / ZONE_WIDTH_M) + 1, 1, 5);
+          const localY = clamp(round2(absY - (zone - 1) * ZONE_WIDTH_M), 0, ZONE_WIDTH_M);
+          rawPoints.push({
+            label: `P${pIdx++}`,
+            x: absX,
+            absY,
+            zone,
+            localY,
+            loadKg: 0,
+            utilPct: 0,
+            status: 'safe'
+          });
+        }
+      }
+
+      // Static Equilibrium Load Distribution (incorporating CoG offset)
+      const n = rawPoints.length;
+      const meanX = rawPoints.reduce((s, p) => s + p.x, 0) / n;
+      const meanY = rawPoints.reduce((s, p) => s + p.absY, 0) / n;
+      const cogAbsX = centerX + cogX;
+      const cogAbsY = centerY + cogY;
+      const ex = cogAbsX - meanX;
+      const ey = cogAbsY - meanY;
+
+      const sumDx2 = rawPoints.reduce((s, p) => s + Math.pow(p.x - meanX, 2), 0);
+      const sumDy2 = rawPoints.reduce((s, p) => s + Math.pow(p.absY - meanY, 2), 0);
+
+      let hasOverload = false;
+      let hasNegative = false;
+      let maxPointLoad = 0;
+
+      rawPoints.forEach(p => {
+        let share = 1 / n;
+        if (sumDx2 > 1e-6) share += (ex * (p.x - meanX)) / sumDx2;
+        if (sumDy2 > 1e-6) share += (ey * (p.absY - meanY)) / sumDy2;
+        if (share < 0) {
+          hasNegative = true;
+          share = 0;
+        }
+        p.loadKg = round1(weight * share);
+        p.utilPct = round1((p.loadKg / swl) * 100);
+        if (p.loadKg > maxPointLoad) maxPointLoad = p.loadKg;
+        if (p.loadKg > swl) {
+          p.status = 'overload';
+          hasOverload = true;
+        } else if (p.loadKg > safeCapPerPoint) {
+          p.status = 'high';
+        } else {
+          p.status = 'safe';
+        }
+      });
+
+      // Check warnings (e.g., > 5 beams in a zone or > 12 native hoists)
+      const warnings = [];
+      if (hasOverload) {
+        warnings.push(`⚠️ 有吊點承重達 ${maxPointLoad.toFixed(1)}kg，已超過單點 SWL (${swl}kg)！請增加吊點、縮小重心偏移或改用更高荷載吊機。`);
+      } else if (maxPointLoad > safeCapPerPoint) {
+        warnings.push(`⚡ 最高單點承重 ${maxPointLoad.toFixed(1)}kg 超過設定安全上限 (${Math.round(safeCapPerPoint)}kg)，建議微調重心或加點。`);
+      }
+      if (hasNegative) {
+        warnings.push(`⚠️ 重心偏移過大（超出吊點支撐範圍），部分吊點出現零受力／翻轉風險。`);
+      }
+      if (n > 12 && swl === 1000) {
+        warnings.push(`ℹ️ 建議吊點數 (${n} 點) 超過場內 12 部原生吊機，套用至 Plan B 時將自動補配外加吊機。`);
+      }
+      const zoneXCounts = {};
+      rawPoints.forEach(p => {
+        if (!zoneXCounts[p.zone]) zoneXCounts[p.zone] = new Set();
+        zoneXCounts[p.zone].add(p.x.toFixed(1));
+      });
+      Object.entries(zoneXCounts).forEach(([z, set]) => {
+        if (set.size > 5) warnings.push(`⚠️ 第 ${z} 區需用到 ${set.size} 個不同 X 位置，超過該區 5 條 Rolling Beam 上限！`);
+      });
+
+      ui.loadCalc.result = {
+        name, shape, lenX, widY, weight,
+        centerX, centerY, cogAbsX, cogAbsY,
+        swl, safetyPct, maxSpan,
+        nx, ny, totalPoints: n,
+        maxPointLoad,
+        warnings,
+        points: rawPoints
+      };
+
+      renderLoadCalcResult();
+      renderSVG();
+      showToast(`已計算建議方案：共需 ${n} 個吊點（最高單點 ${maxPointLoad.toFixed(1)}kg）`, hasOverload ? 'warning' : 'success');
+    }
+
+    function renderLoadCalcResult() {
+      const container = document.getElementById('lcResultContainer');
+      if (!container) return;
+      const res = ui.loadCalc.result;
+      if (!res) {
+        container.innerHTML = `<div class="text-xs text-slate-400 text-center py-6 bg-slate-900/40 rounded-xl border border-slate-800">請輸入物件長寬與總重量，點擊「計算建議吊點與承重分佈」即可取得吊點座標與各點受力。</div>`;
+        return;
+      }
+
+      const maxPct = round1((res.maxPointLoad / res.swl) * 100);
+      const maxColor = res.maxPointLoad > res.swl ? 'text-rose-400' : (res.maxPointLoad > res.swl * res.safetyPct ? 'text-amber-300' : 'text-emerald-300');
+
+      container.innerHTML = `
+        <div class="bg-slate-800/90 border border-indigo-500/40 rounded-xl p-3 space-y-2.5 text-xs">
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-700/70">
+              <div class="text-[10px] text-slate-400">建議吊點數</div>
+              <div class="text-base font-bold font-mono text-indigo-300">${res.totalPoints} 點</div>
+              <div class="text-[10px] font-mono text-slate-500">${res.nx} × ${res.ny} 陣列</div>
+            </div>
+            <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-700/70">
+              <div class="text-[10px] text-slate-400">最高單點受力</div>
+              <div class="text-base font-bold font-mono ${maxColor}">${res.maxPointLoad.toFixed(0)} kg</div>
+              <div class="text-[10px] font-mono text-slate-400">${maxPct}% SWL</div>
+            </div>
+            <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-700/70">
+              <div class="text-[10px] text-slate-400">總重量</div>
+              <div class="text-base font-bold font-mono text-amber-300">${res.weight} kg</div>
+              <div class="text-[10px] font-mono text-slate-400">平均 ${(res.weight / res.totalPoints).toFixed(0)}kg</div>
+            </div>
+          </div>
+
+          ${res.warnings.length > 0 ? `
+            <div class="space-y-1">
+              ${res.warnings.map(w => `<div class="p-2 rounded-lg bg-amber-950/60 border border-amber-500/50 text-[11px] text-amber-200 leading-snug">${escapeHtml(w)}</div>`).join('')}
+            </div>
+          ` : `
+            <div class="p-2 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-[11px] text-emerald-200">
+              ✅ 所有吊點均在安全荷載（≤ ${Math.round(res.swl * res.safetyPct)}kg）與場地淨空範圍內。
+            </div>
+          `}
+
+          <div class="flex gap-2">
+            <button id="btnApplyCalcToPlanB" class="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-sm">
+              🎯 套用至 Plan B 目標圖面
+            </button>
+            <button id="btnClearCalcPreview" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
+              清除
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-slate-800/70 border border-slate-700 rounded-xl p-2.5 space-y-1.5 text-xs">
+          <div class="flex items-center justify-between text-[11px] font-bold text-slate-300 pb-1 border-b border-slate-700/70">
+            <span>各吊點建議位置與承重明細</span>
+            <span class="font-mono text-slate-400">SWL ${res.swl}kg</span>
+          </div>
+          <div class="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+            ${res.points.map(p => {
+              const badgeCls = p.status === 'overload'
+                ? 'bg-rose-950 text-rose-300 border-rose-500/60'
+                : (p.status === 'high' ? 'bg-amber-950 text-amber-300 border-amber-500/60' : 'bg-emerald-950 text-emerald-300 border-emerald-500/50');
+              const barCls = p.status === 'overload' ? 'bg-rose-500' : (p.status === 'high' ? 'bg-amber-400' : 'bg-emerald-400');
+              return `
+                <div class="p-2 rounded-lg bg-slate-900/80 border border-slate-700/60 space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded font-mono font-bold text-[10px] border ${badgeCls}">${p.label}</span>
+                      <span class="font-semibold text-sky-300">第 ${p.zone} 區</span>
+                      <span class="font-mono text-[11px] text-slate-300">X:${p.x.toFixed(1)}m · 樑Y:${p.localY.toFixed(2)}m</span>
+                    </div>
+                    <div class="font-mono font-bold ${p.status === 'overload' ? 'text-rose-400' : 'text-white'}">
+                      ${p.loadKg.toFixed(1)} kg <span class="text-[10px] font-normal text-slate-400">(${p.utilPct}%)</span>
+                    </div>
+                  </div>
+                  <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div class="h-full ${barCls} rounded-full" style="width: ${Math.min(100, p.utilPct)}%"></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      const applyBtn = document.getElementById('btnApplyCalcToPlanB');
+      if (applyBtn) applyBtn.addEventListener('click', applyLoadCalcToPlanB);
+      const clearBtn = document.getElementById('btnClearCalcPreview');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+          ui.loadCalc.result = null;
+          renderLoadCalcResult();
+          renderSVG();
+        });
+      }
+    }
+
+    function applyLoadCalcToPlanB() {
+      const res = ui.loadCalc.result;
+      if (!res || !res.points.length) return;
+
+      // Start from a fresh copy of Plan B beams & transfer points
+      const newBeams = JSON.parse(JSON.stringify(state.planB.beams));
+      const newTps = JSON.parse(JSON.stringify(state.planB.transferPoints));
+
+      // Helper: generate all K-length ascending index combinations from [0..4]
+      const getIndexCombos = (k) => {
+        const out = [];
+        const dfs = (start, cur) => {
+          if (cur.length === k) {
+            out.push([...cur]);
+            return;
+          }
+          for (let i = start; i <= 5 - (k - cur.length); i++) {
+            cur.push(i);
+            dfs(i + 1, cur);
+            cur.pop();
+          }
+        };
+        dfs(0, []);
+        return out;
+      };
+
+      // Group suggested points by Zone and distinct X coordinate
+      const pointsByZone = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+      res.points.forEach(p => pointsByZone[p.zone].push(p));
+
+      const assignedPointBeamMap = new Map();
+
+      for (let z = 1; z <= 5; z++) {
+        const zPts = pointsByZone[z];
+        if (zPts.length === 0) continue;
+
+        // Collect unique X values sorted descending (matching B1=highX .. B5=lowX)
+        const uniqueXs = Array.from(new Set(zPts.map(p => round2(p.x)))).sort((a, b) => b - a);
+        if (uniqueXs.length > 5) {
+          showToast(`第 ${z} 區超過 5 條 Beam 上限，無法自動套用至 Plan B`, 'error');
+          return;
+        }
+
+        // Ensure target X values themselves respect >= 0.60m spacing
+        for (let k = 1; k < uniqueXs.length; k++) {
+          if (uniqueXs[k - 1] - uniqueXs[k] < MIN_BEAM_CLEARANCE - 0.001) {
+            uniqueXs[k] = round2(Math.max(BEAM_MIN_X, uniqueXs[k - 1] - MIN_BEAM_CLEARANCE));
+          }
+        }
+        for (let k = uniqueXs.length - 2; k >= 0; k--) {
+          if (uniqueXs[k] - uniqueXs[k + 1] < MIN_BEAM_CLEARANCE - 0.001) {
+            uniqueXs[k] = round2(Math.min(BEAM_MAX_X, uniqueXs[k + 1] + MIN_BEAM_CLEARANCE));
+          }
+        }
+
+        const zoneBeams = newBeams.filter(b => b.zone === z).sort((a, b) => a.index - b.index);
+        const K = uniqueXs.length;
+        const combos = getIndexCombos(K);
+
+        let bestCombo = null;
+        let bestFinalXs = null;
+        let bestScore = Infinity;
+
+        for (const combo of combos) {
+          // 1. Check geometric feasibility so locked chosen beams stay EXACTLY at uniqueXs[k]
+          let feasible = true;
+          if (BEAM_MAX_X - uniqueXs[0] < combo[0] * MIN_BEAM_CLEARANCE - 0.001) feasible = false;
+          if (uniqueXs[K - 1] - BEAM_MIN_X < (4 - combo[K - 1]) * MIN_BEAM_CLEARANCE - 0.001) feasible = false;
+          for (let k = 0; k < K - 1 && feasible; k++) {
+            const gapSlots = combo[k + 1] - combo[k];
+            if (uniqueXs[k] - uniqueXs[k + 1] < gapSlots * MIN_BEAM_CLEARANCE - 0.001) {
+              feasible = false;
+            }
+          }
+          if (!feasible) continue;
+
+          // 2. Lock chosen beams at exact target X and minimally shift only bumped unchosen beams
+          const finalXs = new Array(5).fill(0);
+          combo.forEach((bIdx, k) => {
+            finalXs[bIdx] = uniqueXs[k];
+          });
+
+          const anchors = [
+            { idx: -1, x: BEAM_MAX_X + MIN_BEAM_CLEARANCE },
+            ...combo.map((bIdx, k) => ({ idx: bIdx, x: uniqueXs[k] })),
+            { idx: 5, x: BEAM_MIN_X - MIN_BEAM_CLEARANCE }
+          ];
+
+          for (let a = 0; a < anchors.length - 1; a++) {
+            const L = anchors[a];
+            const R = anchors[a + 1];
+            for (let i = L.idx + 1; i < R.idx; i++) {
+              const maxAllow = round2((i === L.idx + 1 ? L.x : finalXs[i - 1]) - MIN_BEAM_CLEARANCE);
+              const minAllow = round2(R.x + (R.idx - i) * MIN_BEAM_CLEARANCE);
+              finalXs[i] = round2(clamp(zoneBeams[i].x, minAllow, maxAllow));
+            }
+          }
+
+          // 3. Score by minimum total beam movement (prioritizing nearest chosen beams)
+          let chosenDist = 0;
+          combo.forEach((bIdx, k) => {
+            chosenDist += Math.abs(zoneBeams[bIdx].x - uniqueXs[k]);
+          });
+          let totalDist = 0;
+          for (let i = 0; i < 5; i++) {
+            totalDist += Math.abs(finalXs[i] - zoneBeams[i].x);
+          }
+          const score = totalDist + chosenDist * 0.25;
+
+          if (score < bestScore) {
+            bestScore = score;
+            bestCombo = combo;
+            bestFinalXs = finalXs;
+          }
+        }
+
+        if (!bestCombo || !bestFinalXs) {
+          showToast(`第 ${z} 區吊點位置過於貼近邊界或過密，無法在 0.60m 淨空內分配 Beam`, 'warning');
+          return;
+        }
+
+        // Apply exact locked positions to zoneBeams
+        for (let i = 0; i < 5; i++) {
+          zoneBeams[i].x = bestFinalXs[i];
+        }
+
+        // Map each point in this zone to its exact matched beam
+        zPts.forEach(p => {
+          let bestBeam = zoneBeams[bestCombo[0]];
+          let bestD = Infinity;
+          bestCombo.forEach(bIdx => {
+            const d = Math.abs(zoneBeams[bIdx].x - p.x);
+            if (d < bestD) { bestD = d; bestBeam = zoneBeams[bIdx]; }
+          });
+          assignedPointBeamMap.set(p.label, bestBeam.id);
+        });
+      }
+
+      // Build Plan B hoists: keep all 12 native hoists (assign closest unused to object points), add extras if >12 or non-1000kg
+      const baseNatives = createDefaultNativeHoists();
+      const newHoists = JSON.parse(JSON.stringify(state.planB.hoists.filter(h => h.type === 'native')));
+      while (newHoists.length < 12) {
+        const missing = baseNatives.find(bn => !newHoists.some(h => h.id === bn.id));
+        if (missing) newHoists.push(JSON.parse(JSON.stringify(missing)));
+        else break;
+      }
+
+      const useNative = res.swl === 1000;
+      const assignedHoistIds = new Set();
+      let extraSeq = 1;
+
+      res.points.forEach((p, idx) => {
+        const targetBeamId = assignedPointBeamMap.get(p.label);
+        const loadDesc = `${res.name} ${p.label} (${p.loadKg.toFixed(0)}kg)`;
+
+        if (useNative && idx < newHoists.length) {
+          // Pick closest unused native hoist to minimize movement
+          let bestH = null;
+          let bestCost = Infinity;
+          newHoists.forEach(h => {
+            if (assignedHoistIds.has(h.id)) return;
+            const c = estimateHoistMoveCost(h, { beamId: targetBeamId, y: p.localY });
+            if (c < bestCost) { bestCost = c; bestH = h; }
+          });
+          if (bestH) {
+            assignedHoistIds.add(bestH.id);
+            bestH.beamId = targetBeamId;
+            bestH.y = p.localY;
+            bestH.load = loadDesc;
+            bestH.status = '使用中';
+          }
+        } else {
+          const exId = `EX-${String(extraSeq++).padStart(2, '0')}`;
+          assignedHoistIds.add(exId);
+          newHoists.push({
+            id: exId,
+            type: 'extra',
+            beamId: targetBeamId,
+            y: p.localY,
+            load: loadDesc,
+            swl: `${res.swl}kg`,
+            status: '使用中'
+          });
+        }
+      });
+
+      // Ensure 0.60m clearance on every beam: move UNUSED hoists first so assigned object hoists stay at exact target Y
+      const findFreeYOnBeam = (beamId, prefY, excludeId) => {
+        const others = newHoists.filter(o => o.beamId === beamId && o.id !== excludeId);
+        if (!others.some(o => Math.abs(o.y - prefY) < MIN_HOIST_CLEARANCE - 0.001)) return prefY;
+        let bestY = null;
+        let bestD = Infinity;
+        for (let step = 0; step <= 300; step++) {
+          const cand = round2(step * 0.01);
+          if (!others.some(o => Math.abs(o.y - cand) < MIN_HOIST_CLEARANCE - 0.001)) {
+            const d = Math.abs(cand - prefY);
+            if (d < bestD) { bestD = d; bestY = cand; }
+          }
+        }
+        return bestY;
+      };
+
+      const orderedForCheck = [
+        ...newHoists.filter(h => !assignedHoistIds.has(h.id)),
+        ...newHoists.filter(h => assignedHoistIds.has(h.id))
+      ];
+      orderedForCheck.forEach(h => {
+        const freeY = findFreeYOnBeam(h.beamId, h.y, h.id);
+        if (freeY !== null) {
+          h.y = freeY;
+        } else if (!assignedHoistIds.has(h.id)) {
+          // If beam is completely full with object hoists, park unused hoist on another beam in the same zone
+          const curZ = parseInt(h.beamId.slice(1, 2), 10);
+          const altBeams = newBeams.filter(b => b.zone === curZ && b.id !== h.beamId);
+          for (const ab of altBeams) {
+            const altY = findFreeYOnBeam(ab.id, 1.5, h.id);
+            if (altY !== null) {
+              h.beamId = ab.id;
+              h.y = altY;
+              break;
+            }
+          }
+        }
+      });
+
+      state.planB = { beams: newBeams, transferPoints: newTps, hoists: newHoists };
+      if (ui.canvasMode === 'A') {
+        ui.canvasMode = 'SPLIT';
+        updateCanvasModeUI();
+      }
+      saveState();
+      autoRecalcTransitionIfReady();
+      renderAll();
+      showToast(`已選用最近 Beam 並精準定位「${res.name}」的 ${res.totalPoints} 個吊點至 Plan B！`, 'success');
+    }
+
+    // =========================================================================
+    // SIDEBAR RENDERING (INSPECTOR, LOAD CALC, TRANSITION, PLAN, LOGS, SNAPSHOTS)
     // =========================================================================
     function bindSvgCanvasEvents(svg, planKey) {
       svg.addEventListener('wheel', (e) => {
@@ -2917,6 +3602,7 @@
       updateHeaderBadges();
       renderSVG();
       renderInspector();
+      renderLoadCalcResult();
       renderTransitionPanel();
       renderPlanPanel();
       renderLogsPanel();
@@ -3443,6 +4129,23 @@
 
     document.getElementById('btnAddExtraHoist').addEventListener('click', () => openAddExtraModal(ui.activePlan));
     document.getElementById('btnAddExtraHoistB').addEventListener('click', () => openAddExtraModal('B'));
+    document.getElementById('btnOpenLoadCalc').addEventListener('click', () => {
+      switchTab('loadcalc');
+      if (!ui.loadCalc.result) calculateObjectRiggingPlan();
+    });
+    document.getElementById('btnCalcRiggingPoints').addEventListener('click', calculateObjectRiggingPlan);
+    document.getElementById('lcShowOverlay').addEventListener('change', (e) => {
+      ui.loadCalc.showOverlay = e.target.checked;
+      renderSVG();
+    });
+    document.getElementById('lcShape').addEventListener('change', (e) => {
+      const widInp = document.getElementById('lcWidY');
+      if (e.target.value === 'linear') widInp.value = '0.4';
+      else if (e.target.value === 'point') {
+        document.getElementById('lcLenX').value = '0.6';
+        widInp.value = '0.6';
+      }
+    });
 
     document.getElementById('btnConfirmAddExtra').addEventListener('click', () => {
       const targetPlan = document.getElementById('newExtraTargetPlan').value || 'A';
