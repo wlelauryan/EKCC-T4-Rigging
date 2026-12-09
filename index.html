@@ -1721,12 +1721,27 @@
         stroke: '#fbbf24', 'stroke-width': '1.5'
       }));
 
-      // Suggested Rigging Points with Per-Point Load Badges
+      // Suggested / Live Adjusted Rigging Points with Per-Point Load Badges
       res.points.forEach(pt => {
         const px = meterToSvgX(pt.x);
         const py = beamLocalYToSvgY(pt.zone, pt.localY);
         const strokeCol = pt.status === 'overload' ? '#f87171' : (pt.status === 'high' ? '#fbbf24' : '#34d399');
         const fillCol = pt.status === 'overload' ? 'rgba(153, 27, 27, 0.92)' : (pt.status === 'high' ? 'rgba(120, 53, 15, 0.92)' : 'rgba(6, 78, 59, 0.92)');
+
+        if (planKey === 'B' && res.appliedToPlanB && pt.isAdjusted && typeof pt.origX === 'number' && typeof pt.origAbsY === 'number') {
+          const ox = meterToSvgX(pt.origX);
+          const origZone = clamp(Math.floor(pt.origAbsY / ZONE_WIDTH_M) + 1, 1, 5);
+          const origLocalY = clamp(round2(pt.origAbsY - (origZone - 1) * ZONE_WIDTH_M), 0, ZONE_WIDTH_M);
+          const oy = beamLocalYToSvgY(origZone, origLocalY);
+          g.appendChild(svgEl('line', {
+            x1: ox, y1: oy, x2: px, y2: py,
+            stroke: '#f59e0b', 'stroke-width': '1.6', 'stroke-dasharray': '4 3', opacity: '0.85'
+          }));
+          g.appendChild(svgEl('circle', {
+            cx: ox, cy: oy, r: 4,
+            fill: 'none', stroke: '#94a3b8', 'stroke-width': '1.4', 'stroke-dasharray': '2 2'
+          }));
+        }
 
         g.appendChild(svgEl('circle', {
           cx: px, cy: py, r: 15,
@@ -1737,7 +1752,7 @@
           fill: strokeCol
         }));
 
-        const label = `${pt.label}: ${Math.round(pt.loadKg)}kg`;
+        const label = `${pt.label}: ${Math.round(pt.loadKg)}kg${pt.isAdjusted && planKey === 'B' ? '✎' : ''}`;
         const lw = Math.max(66, label.length * 6.5 + 12);
         const lx = clamp(px - lw / 2, SVG_X_LEFT, SVG_X_RIGHT - lw);
         const ly = py - 29;
@@ -1825,6 +1840,16 @@
             absY,
             zone,
             localY,
+            origX: absX,
+            origAbsY: absY,
+            origZone: zone,
+            origLocalY: localY,
+            dxFromOrig: 0,
+            dyFromOrig: 0,
+            isAdjusted: false,
+            hoistId: null,
+            beamId: null,
+            swl,
             loadKg: 0,
             utilPct: 0,
             status: 'safe'
@@ -1832,78 +1857,212 @@
         }
       }
 
-      // Static Equilibrium Load Distribution (incorporating CoG offset)
-      const n = rawPoints.length;
-      const meanX = rawPoints.reduce((s, p) => s + p.x, 0) / n;
-      const meanY = rawPoints.reduce((s, p) => s + p.absY, 0) / n;
       const cogAbsX = centerX + cogX;
       const cogAbsY = centerY + cogY;
-      const ex = cogAbsX - meanX;
-      const ey = cogAbsY - meanY;
-
-      const sumDx2 = rawPoints.reduce((s, p) => s + Math.pow(p.x - meanX, 2), 0);
-      const sumDy2 = rawPoints.reduce((s, p) => s + Math.pow(p.absY - meanY, 2), 0);
-
-      let hasOverload = false;
-      let hasNegative = false;
-      let maxPointLoad = 0;
-
-      rawPoints.forEach(p => {
-        let share = 1 / n;
-        if (sumDx2 > 1e-6) share += (ex * (p.x - meanX)) / sumDx2;
-        if (sumDy2 > 1e-6) share += (ey * (p.absY - meanY)) / sumDy2;
-        if (share < 0) {
-          hasNegative = true;
-          share = 0;
-        }
-        p.loadKg = round1(weight * share);
-        p.utilPct = round1((p.loadKg / swl) * 100);
-        if (p.loadKg > maxPointLoad) maxPointLoad = p.loadKg;
-        if (p.loadKg > swl) {
-          p.status = 'overload';
-          hasOverload = true;
-        } else if (p.loadKg > safeCapPerPoint) {
-          p.status = 'high';
-        } else {
-          p.status = 'safe';
-        }
-      });
-
-      // Check warnings (e.g., > 5 beams in a zone or > 12 native hoists)
-      const warnings = [];
-      if (hasOverload) {
-        warnings.push(`⚠️ 有吊點承重達 ${maxPointLoad.toFixed(1)}kg，已超過單點 SWL (${swl}kg)！請增加吊點、縮小重心偏移或改用更高荷載吊機。`);
-      } else if (maxPointLoad > safeCapPerPoint) {
-        warnings.push(`⚡ 最高單點承重 ${maxPointLoad.toFixed(1)}kg 超過設定安全上限 (${Math.round(safeCapPerPoint)}kg)，建議微調重心或加點。`);
-      }
-      if (hasNegative) {
-        warnings.push(`⚠️ 重心偏移過大（超出吊點支撐範圍），部分吊點出現零受力／翻轉風險。`);
-      }
-      if (n > 12 && swl === 1000) {
-        warnings.push(`ℹ️ 建議吊點數 (${n} 點) 超過場內 12 部原生吊機，套用至 Plan B 時將自動補配外加吊機。`);
-      }
-      const zoneXCounts = {};
-      rawPoints.forEach(p => {
-        if (!zoneXCounts[p.zone]) zoneXCounts[p.zone] = new Set();
-        zoneXCounts[p.zone].add(p.x.toFixed(1));
-      });
-      Object.entries(zoneXCounts).forEach(([z, set]) => {
-        if (set.size > 5) warnings.push(`⚠️ 第 ${z} 區需用到 ${set.size} 個不同 X 位置，超過該區 5 條 Rolling Beam 上限！`);
-      });
 
       ui.loadCalc.result = {
         name, shape, lenX, widY, weight,
         centerX, centerY, cogAbsX, cogAbsY,
         swl, safetyPct, maxSpan,
-        nx, ny, totalPoints: n,
-        maxPointLoad,
-        warnings,
+        nx, ny, totalPoints: rawPoints.length,
+        maxPointLoad: 0,
+        hasOverload: false,
+        hasNegative: false,
+        adjustedCount: 0,
+        appliedToPlanB: false,
+        warnings: [],
         points: rawPoints
       };
 
+      solveRiggingPointLoads(ui.loadCalc.result);
+
       renderLoadCalcResult();
       renderSVG();
-      showToast(`已計算建議方案：共需 ${n} 個吊點（最高單點 ${maxPointLoad.toFixed(1)}kg）`, hasOverload ? 'warning' : 'success');
+      showToast(`已計算建議方案：共需 ${rawPoints.length} 個吊點（最高單點 ${ui.loadCalc.result.maxPointLoad.toFixed(1)}kg）`, ui.loadCalc.result.hasOverload ? 'warning' : 'success');
+    }
+
+    // Exact 2D Planar Static Equilibrium Solver (supports symmetric & arbitrary shifted asymmetric points)
+    function solveRiggingPointLoads(res) {
+      if (!res || !Array.isArray(res.points) || res.points.length === 0) return;
+      const pts = res.points;
+      const n = pts.length;
+      const meanX = pts.reduce((s, p) => s + p.x, 0) / n;
+      const meanY = pts.reduce((s, p) => s + p.absY, 0) / n;
+      const ex = res.cogAbsX - meanX;
+      const ey = res.cogAbsY - meanY;
+
+      let sxx = 0, syy = 0, sxy = 0;
+      pts.forEach(p => {
+        const dx = p.x - meanX;
+        const dy = p.absY - meanY;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      });
+
+      const det = sxx * syy - sxy * sxy;
+      let a = 0, b = 0;
+      if (det > 1e-6) {
+        a = (ex * syy - ey * sxy) / det;
+        b = (ey * sxx - ex * sxy) / det;
+      } else if (sxx + syy > 1e-6) {
+        // Collinear 1D layout fallback: project along principal axis
+        const trace = sxx + syy;
+        const ux = sxx >= syy ? Math.sqrt(sxx / trace) : (sxy >= 0 ? Math.sqrt(sxx / trace) : -Math.sqrt(sxx / trace));
+        const uy = Math.sqrt(Math.max(0, 1 - ux * ux));
+        const et = ex * ux + ey * uy;
+        let stt = 0;
+        pts.forEach(p => {
+          const t = (p.x - meanX) * ux + (p.absY - meanY) * uy;
+          stt += t * t;
+        });
+        if (stt > 1e-6) {
+          a = (et / stt) * ux;
+          b = (et / stt) * uy;
+        }
+      }
+
+      let hasNegative = false;
+      const rawShares = pts.map(p => {
+        const share = (1 / n) + a * (p.x - meanX) + b * (p.absY - meanY);
+        if (share < -1e-4) hasNegative = true;
+        return Math.max(0, share);
+      });
+
+      // Normalize positive shares so total load always equals object weight even when uplift occurs
+      const shareSum = rawShares.reduce((s, v) => s + v, 0);
+      const normShares = shareSum > 1e-6 ? rawShares.map(v => v / shareSum) : rawShares.map(() => 1 / n);
+
+      let hasOverload = false;
+      let hasHigh = false;
+      let maxPointLoad = 0;
+      let maxUtilPct = 0;
+      let adjustedCount = 0;
+
+      pts.forEach((p, idx) => {
+        const ptSwl = p.swl || res.swl || 1000;
+        const safeCap = ptSwl * (res.safetyPct || 0.8);
+        p.loadKg = round1(res.weight * normShares[idx]);
+        p.utilPct = round1((p.loadKg / ptSwl) * 100);
+        if (p.loadKg > maxPointLoad) maxPointLoad = p.loadKg;
+        if (p.utilPct > maxUtilPct) maxUtilPct = p.utilPct;
+        if (p.loadKg > ptSwl) {
+          p.status = 'overload';
+          hasOverload = true;
+        } else if (p.loadKg > safeCap) {
+          p.status = 'high';
+          hasHigh = true;
+        } else {
+          p.status = 'safe';
+        }
+        if (p.isAdjusted) adjustedCount++;
+      });
+
+      const warnings = [];
+      if (hasOverload) {
+        const overloadedLabels = pts.filter(p => p.status === 'overload').map(p => `${p.label}(${p.loadKg.toFixed(0)}kg)`).join('、');
+        warnings.push(`⚠️ 吊點超載：${overloadedLabels} 已超過單點 SWL！請調整吊點位置、縮小重心偏移或改用更高荷載吊機。`);
+      } else if (hasHigh) {
+        warnings.push(`⚡ 最高單點承重 ${maxPointLoad.toFixed(1)}kg 超過設定安全上限 (${Math.round((res.safetyPct || 0.8) * 100)}% SWL)，建議微調吊點位置或加點。`);
+      }
+      if (hasNegative) {
+        warnings.push(`⚠️ 重心偏移過大（超出目前吊點支撐多邊形範圍），部分吊點出現零受力／翻轉風險，其餘吊點已按實際承載重算。`);
+      }
+      if (n > 12 && res.swl === 1000 && !res.appliedToPlanB) {
+        warnings.push(`ℹ️ 建議吊點數 (${n} 點) 超過場內 12 部原生吊機，套用至 Plan B 時將自動補配外加吊機。`);
+      }
+      if (!res.appliedToPlanB) {
+        const zoneXCounts = {};
+        pts.forEach(p => {
+          if (!zoneXCounts[p.zone]) zoneXCounts[p.zone] = new Set();
+          zoneXCounts[p.zone].add(p.x.toFixed(1));
+        });
+        Object.entries(zoneXCounts).forEach(([z, set]) => {
+          if (set.size > 5) warnings.push(`⚠️ 第 ${z} 區需用到 ${set.size} 個不同 X 位置，超過該區 5 條 Rolling Beam 上限！`);
+        });
+      }
+
+      res.maxPointLoad = maxPointLoad;
+      res.maxUtilPct = maxUtilPct;
+      res.hasOverload = hasOverload;
+      res.hasNegative = hasNegative;
+      res.adjustedCount = adjustedCount;
+      res.warnings = warnings;
+    }
+
+    function getLinkedLoadPointForHoist(hoistId) {
+      const res = ui.loadCalc.result;
+      if (!res || !res.appliedToPlanB || !Array.isArray(res.points)) return null;
+      return res.points.find(p => p.hoistId === hoistId) || null;
+    }
+
+    function recalculatePlanBPointLoads({ silent = true } = {}) {
+      const res = ui.loadCalc.result;
+      if (!res || !res.appliedToPlanB || !Array.isArray(res.points) || res.points.length === 0) return false;
+
+      let linkedCount = 0;
+      res.points.forEach(p => {
+        if (!p.hoistId) return;
+        const hoist = getHoistById(p.hoistId, 'B');
+        const beam = hoist ? getBeamById(hoist.beamId, 'B') : null;
+        if (!hoist || !beam) {
+          p.missingHoist = true;
+          return;
+        }
+        p.missingHoist = false;
+        linkedCount++;
+        p.beamId = hoist.beamId;
+        p.zone = beam.zone;
+        p.x = round2(beam.x);
+        p.localY = round2(hoist.y);
+        p.absY = round2((beam.zone - 1) * ZONE_WIDTH_M + hoist.y);
+        p.swl = parseFloat(hoist.swl) || res.swl || 1000;
+        const origX = typeof p.origX === 'number' ? p.origX : p.x;
+        const origAbsY = typeof p.origAbsY === 'number' ? p.origAbsY : p.absY;
+        p.dxFromOrig = round2(p.x - origX);
+        p.dyFromOrig = round2(p.absY - origAbsY);
+        p.isAdjusted = Math.hypot(p.dxFromOrig, p.dyFromOrig) > 0.02;
+      });
+
+      if (linkedCount === 0) return false;
+
+      solveRiggingPointLoads(res);
+
+      // Sync recalculated loads back to linked Plan B hoists' load labels
+      res.points.forEach(p => {
+        if (!p.hoistId) return;
+        const hoist = getHoistById(p.hoistId, 'B');
+        if (hoist) {
+          hoist.load = `${res.name} ${p.label} (${p.loadKg.toFixed(0)}kg)`;
+        }
+      });
+
+      state.planB.loadCalc = res;
+
+      if (!silent) {
+        if (res.hasOverload) {
+          showToast(`⚠️ 調動位置後有吊點超載（最高 ${res.maxPointLoad.toFixed(0)}kg），請檢查各點承重！`, 'warning');
+        } else if (res.hasNegative) {
+          showToast(`⚠️ 調動位置後重心超出吊點範圍，出現翻轉風險！`, 'warning');
+        }
+      }
+      return true;
+    }
+
+    function resetPlanBAdjustedPoints() {
+      const res = ui.loadCalc.result;
+      if (!res || !Array.isArray(res.points) || !res.points.length) return;
+      res.points.forEach(p => {
+        if (typeof p.origX === 'number') p.x = p.origX;
+        if (typeof p.origAbsY === 'number') p.absY = p.origAbsY;
+        if (typeof p.origZone === 'number') p.zone = p.origZone;
+        if (typeof p.origLocalY === 'number') p.localY = p.origLocalY;
+        p.dxFromOrig = 0;
+        p.dyFromOrig = 0;
+        p.isAdjusted = false;
+      });
+      solveRiggingPointLoads(res);
+      applyLoadCalcToPlanB();
     }
 
     function renderLoadCalcResult() {
@@ -1915,16 +2074,16 @@
         return;
       }
 
-      const maxPct = round1((res.maxPointLoad / res.swl) * 100);
-      const maxColor = res.maxPointLoad > res.swl ? 'text-rose-400' : (res.maxPointLoad > res.swl * res.safetyPct ? 'text-amber-300' : 'text-emerald-300');
+      const maxPct = typeof res.maxUtilPct === 'number' ? res.maxUtilPct : round1((res.maxPointLoad / res.swl) * 100);
+      const maxColor = res.hasOverload ? 'text-rose-400' : (res.maxPointLoad > res.swl * res.safetyPct ? 'text-amber-300' : 'text-emerald-300');
 
       container.innerHTML = `
-        <div class="bg-slate-800/90 border border-indigo-500/40 rounded-xl p-3 space-y-2.5 text-xs">
+        <div class="bg-slate-800/90 border ${res.appliedToPlanB ? 'border-amber-500/50' : 'border-indigo-500/40'} rounded-xl p-3 space-y-2.5 text-xs">
           <div class="grid grid-cols-3 gap-2 text-center">
             <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-700/70">
-              <div class="text-[10px] text-slate-400">建議吊點數</div>
+              <div class="text-[10px] text-slate-400">${res.appliedToPlanB ? 'Plan B 吊點數' : '建議吊點數'}</div>
               <div class="text-base font-bold font-mono text-indigo-300">${res.totalPoints} 點</div>
-              <div class="text-[10px] font-mono text-slate-500">${res.nx} × ${res.ny} 陣列</div>
+              <div class="text-[10px] font-mono text-slate-500">${res.adjustedCount > 0 ? `已調動 ${res.adjustedCount} 點` : `${res.nx} × ${res.ny} 陣列`}</div>
             </div>
             <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-700/70">
               <div class="text-[10px] text-slate-400">最高單點受力</div>
@@ -1938,9 +2097,21 @@
             </div>
           </div>
 
+          ${res.appliedToPlanB ? `
+            <div class="p-2 rounded-lg bg-amber-950/45 border border-amber-500/40 text-[11px] text-amber-200 leading-snug space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold">🔗 已連動 Plan B 即時承重重算</span>
+                ${res.adjustedCount > 0 ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 font-mono text-[10px]">已遷就位置 ${res.adjustedCount} 點</span>` : ''}
+              </div>
+              <div class="text-[10.5px] text-amber-100/80">
+                可直接於 <strong>Plan B 圖面</strong> 拖曳吊機（換樑或移 Y）或滑動 Rolling Beam（移 X）以遷就現場位置，各點承重與超載警告會即時重新計算。
+              </div>
+            </div>
+          ` : ''}
+
           ${res.warnings.length > 0 ? `
             <div class="space-y-1">
-              ${res.warnings.map(w => `<div class="p-2 rounded-lg bg-amber-950/60 border border-amber-500/50 text-[11px] text-amber-200 leading-snug">${escapeHtml(w)}</div>`).join('')}
+              ${res.warnings.map(w => `<div class="p-2 rounded-lg bg-rose-950/50 border border-rose-500/50 text-[11px] text-rose-200 leading-snug">${escapeHtml(w)}</div>`).join('')}
             </div>
           ` : `
             <div class="p-2 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-[11px] text-emerald-200">
@@ -1948,10 +2119,21 @@
             </div>
           `}
 
-          <div class="flex gap-2">
-            <button id="btnApplyCalcToPlanB" class="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-sm">
-              🎯 套用至 Plan B 目標圖面
-            </button>
+          <div class="flex flex-wrap gap-1.5">
+            ${res.appliedToPlanB ? `
+              <button id="btnRecalcPlanBLoads" class="flex-1 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition shadow-sm">
+                🔄 重算 Plan B 承重
+              </button>
+              ${res.adjustedCount > 0 ? `
+                <button id="btnResetPlanBPoints" class="px-2.5 py-2 rounded-lg bg-amber-600/90 hover:bg-amber-500 text-slate-950 font-bold text-xs transition">
+                  ↺ 還原建議位
+                </button>
+              ` : ''}
+            ` : `
+              <button id="btnApplyCalcToPlanB" class="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-sm">
+                🎯 套用至 Plan B 目標圖面
+              </button>
+            `}
             <button id="btnClearCalcPreview" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
               清除
             </button>
@@ -1960,7 +2142,7 @@
 
         <div class="bg-slate-800/70 border border-slate-700 rounded-xl p-2.5 space-y-1.5 text-xs">
           <div class="flex items-center justify-between text-[11px] font-bold text-slate-300 pb-1 border-b border-slate-700/70">
-            <span>各吊點建議位置與承重明細</span>
+            <span>${res.appliedToPlanB ? 'Plan B 各吊點即時位置與承重' : '各吊點建議位置與承重明細'}</span>
             <span class="font-mono text-slate-400">SWL ${res.swl}kg</span>
           </div>
           <div class="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
@@ -1969,18 +2151,26 @@
                 ? 'bg-rose-950 text-rose-300 border-rose-500/60'
                 : (p.status === 'high' ? 'bg-amber-950 text-amber-300 border-amber-500/60' : 'bg-emerald-950 text-emerald-300 border-emerald-500/50');
               const barCls = p.status === 'overload' ? 'bg-rose-500' : (p.status === 'high' ? 'bg-amber-400' : 'bg-emerald-400');
+              const dxStr = p.dxFromOrig ? `${p.dxFromOrig > 0 ? '+' : ''}${p.dxFromOrig.toFixed(1)}m` : '0m';
+              const dyStr = p.dyFromOrig ? `${p.dyFromOrig > 0 ? '+' : ''}${p.dyFromOrig.toFixed(2)}m` : '0m';
               return `
-                <div class="p-2 rounded-lg bg-slate-900/80 border border-slate-700/60 space-y-1">
+                <div class="p-2 rounded-lg bg-slate-900/80 border ${p.isAdjusted ? 'border-amber-500/50' : 'border-slate-700/60'} space-y-1">
                   <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
                       <span class="px-1.5 py-0.5 rounded font-mono font-bold text-[10px] border ${badgeCls}">${p.label}</span>
-                      <span class="font-semibold text-sky-300">第 ${p.zone} 區</span>
-                      <span class="font-mono text-[11px] text-slate-300">X:${p.x.toFixed(1)}m · 樑Y:${p.localY.toFixed(2)}m</span>
+                      ${p.hoistId ? `<button onclick="selectEntity('hoist', '${p.hoistId}', 'B'); switchTab('inspector');" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-900 border border-slate-600 text-cyan-300 font-mono text-[10px] font-bold transition" title="在 Plan B 屬性面板微調此吊點位置">${escapeHtml(p.hoistId)} · ${escapeHtml(p.beamId || '')}</button>` : `<span class="font-semibold text-sky-300">第 ${p.zone} 區</span>`}
+                      <span class="font-mono text-[10.5px] text-slate-300">X:${p.x.toFixed(1)}m · Y:${p.localY.toFixed(2)}m</span>
                     </div>
-                    <div class="font-mono font-bold ${p.status === 'overload' ? 'text-rose-400' : 'text-white'}">
+                    <div class="font-mono font-bold shrink-0 ${p.status === 'overload' ? 'text-rose-400' : 'text-white'}">
                       ${p.loadKg.toFixed(1)} kg <span class="text-[10px] font-normal text-slate-400">(${p.utilPct}%)</span>
                     </div>
                   </div>
+                  ${p.isAdjusted ? `
+                    <div class="flex items-center justify-between text-[10px] text-amber-300/90 font-mono">
+                      <span>✎ 已遷就偏移：ΔX ${dxStr} · ΔY ${dyStr}</span>
+                      <span class="text-slate-400">原 X:${(p.origX ?? p.x).toFixed(1)}m</span>
+                    </div>
+                  ` : ''}
                   <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
                     <div class="h-full ${barCls} rounded-full" style="width: ${Math.min(100, p.utilPct)}%"></div>
                   </div>
@@ -1993,10 +2183,23 @@
 
       const applyBtn = document.getElementById('btnApplyCalcToPlanB');
       if (applyBtn) applyBtn.addEventListener('click', applyLoadCalcToPlanB);
+      const recalcBtn = document.getElementById('btnRecalcPlanBLoads');
+      if (recalcBtn) {
+        recalcBtn.addEventListener('click', () => {
+          recalculatePlanBPointLoads({ silent: false });
+          saveState();
+          renderAll();
+          showToast(`已依 Plan B 目前吊點位置重新計算承重（最高 ${res.maxPointLoad.toFixed(1)}kg）`, res.hasOverload ? 'warning' : 'success');
+        });
+      }
+      const resetBtn = document.getElementById('btnResetPlanBPoints');
+      if (resetBtn) resetBtn.addEventListener('click', resetPlanBAdjustedPoints);
       const clearBtn = document.getElementById('btnClearCalcPreview');
       if (clearBtn) {
         clearBtn.addEventListener('click', () => {
           ui.loadCalc.result = null;
+          state.planB.loadCalc = null;
+          saveState();
           renderLoadCalcResult();
           renderSVG();
         });
@@ -2173,6 +2376,9 @@
             bestH.y = p.localY;
             bestH.load = loadDesc;
             bestH.status = '使用中';
+            p.hoistId = bestH.id;
+            p.beamId = targetBeamId;
+            p.swl = parseFloat(bestH.swl) || 1000;
           }
         } else {
           const exId = `EX-${String(extraSeq++).padStart(2, '0')}`;
@@ -2186,6 +2392,9 @@
             swl: `${res.swl}kg`,
             status: '使用中'
           });
+          p.hoistId = exId;
+          p.beamId = targetBeamId;
+          p.swl = res.swl;
         }
       });
 
@@ -2228,7 +2437,9 @@
         }
       });
 
-      state.planB = { beams: newBeams, transferPoints: newTps, hoists: newHoists };
+      res.appliedToPlanB = true;
+      state.planB = { beams: newBeams, transferPoints: newTps, hoists: newHoists, loadCalc: res };
+      recalculatePlanBPointLoads({ silent: true });
       if (ui.canvasMode === 'A') {
         ui.canvasMode = 'SPLIT';
         updateCanvasModeUI();
@@ -2236,7 +2447,7 @@
       saveState();
       autoRecalcTransitionIfReady();
       renderAll();
-      showToast(`已選用最近 Beam 並精準定位「${res.name}」的 ${res.totalPoints} 個吊點至 Plan B！`, 'success');
+      showToast(`已套用「${res.name}」的 ${res.totalPoints} 個吊點至 Plan B！可直接拖曳吊點或 Beam 遷就位置並即時重算承重。`, 'success');
     }
 
     // =========================================================================
@@ -2395,13 +2606,17 @@
         const clampedX = clamp(targetX, bounds.minX, bounds.maxX);
         const hitLimit = Math.abs(clampedX - targetX) > 0.01;
         beam.x = round2(clampedX);
+        if (planKey === 'B') recalculatePlanBPointLoads({ silent: true });
         renderSVG();
         renderSpacingGuides(beam, planKey);
+        const beamLoadHint = planKey === 'B' && ui.loadCalc.result && ui.loadCalc.result.appliedToPlanB && ui.loadCalc.result.points.some(p => p.beamId === beam.id)
+          ? ` · 最高${Math.round(ui.loadCalc.result.maxPointLoad)}kg`
+          : '';
         renderDragTooltip(
           meterToSvgX(beam.x),
           getZoneYBounds(beam.zone).top + 6,
-          hitLimit ? `[Plan ${planKey}] ${beam.id}: ${beam.x.toFixed(1)}m (達0.6m極限)` : `[Plan ${planKey}] ${beam.id}  X: ${beam.x.toFixed(1)}m`,
-          hitLimit,
+          hitLimit ? `[Plan ${planKey}] ${beam.id}: ${beam.x.toFixed(1)}m (達0.6m極限)` : `[Plan ${planKey}] ${beam.id}  X: ${beam.x.toFixed(1)}m${beamLoadHint}`,
+          hitLimit || (planKey === 'B' && ui.loadCalc.result && ui.loadCalc.result.appliedToPlanB && ui.loadCalc.result.hasOverload),
           planKey
         );
       } else if (ui.drag.kind === 'hoist') {
@@ -2430,8 +2645,11 @@
               hoist.beamId = nearestBeam.id;
               hoist.y = validY;
               beam = nearestBeam;
+              recalculatePlanBPointLoads({ silent: true });
+              const linkedPt = getLinkedLoadPointForHoist(hoist.id);
+              const loadTag = linkedPt ? ` · ${linkedPt.label}:${Math.round(linkedPt.loadKg)}kg` : '';
               renderSVG();
-              renderDragTooltip(meterToSvgX(beam.x), beamLocalYToSvgY(beam.zone, hoist.y), `[Plan B] ${hoist.id} ➔ ${beam.id} (Y:${hoist.y.toFixed(2)}m)`, false, 'B');
+              renderDragTooltip(meterToSvgX(beam.x), beamLocalYToSvgY(beam.zone, hoist.y), `[Plan B] ${hoist.id} ➔ ${beam.id} (Y:${hoist.y.toFixed(2)}m${loadTag})`, linkedPt ? linkedPt.status === 'overload' : false, 'B');
               return;
             } else {
               renderDragTooltip(meterToSvgX(nearestBeam.x), pt.y, `[Plan B] ${nearestBeam.id} 無 0.60m 空位`, true, 'B');
@@ -2468,8 +2686,11 @@
         const desiredY = svgYToBeamLocalY(beam.zone, pt.y);
         if (isHoistYValid(beam.id, desiredY, hoist.id, planKey)) {
           hoist.y = desiredY;
+          if (planKey === 'B') recalculatePlanBPointLoads({ silent: true });
+          const linkedPt = planKey === 'B' ? getLinkedLoadPointForHoist(hoist.id) : null;
+          const loadTag = linkedPt ? ` · ${linkedPt.label}:${Math.round(linkedPt.loadKg)}kg` : '';
           renderSVG();
-          renderDragTooltip(meterToSvgX(beam.x), beamLocalYToSvgY(beam.zone, hoist.y), `[Plan ${planKey}] ${hoist.id} (${beam.id}) Y: ${hoist.y.toFixed(2)}m`, false, planKey);
+          renderDragTooltip(meterToSvgX(beam.x), beamLocalYToSvgY(beam.zone, hoist.y), `[Plan ${planKey}] ${hoist.id} (${beam.id}) Y: ${hoist.y.toFixed(2)}m${loadTag}`, linkedPt ? linkedPt.status === 'overload' : false, planKey);
         } else {
           renderDragTooltip(meterToSvgX(beam.x), beamLocalYToSvgY(beam.zone, hoist.y), `阻擋：同樑吊點需保持 ≥ 0.60m 間距`, true, planKey);
         }
@@ -2497,6 +2718,7 @@
         const beam = getBeamById(d.id, planKey);
         if (beam && Math.abs(beam.x - d.startX) > 0.01) {
           if (planKey === 'A') addLog('Beam定位', `${beam.id} 由 X:${d.startX.toFixed(1)}m 滑動至 X:${beam.x.toFixed(1)}m`);
+          if (planKey === 'B') recalculatePlanBPointLoads({ silent: false });
           saveState();
           autoRecalcTransitionIfReady();
         }
@@ -2507,6 +2729,7 @@
           if (planKey === 'A' && hoist.beamId === d.startBeamId) {
             addLog('吊點移動', `${hoist.id} 於 ${hoist.beamId} 由 Y:${d.startY.toFixed(2)}m 移至 Y:${hoist.y.toFixed(2)}m`, hoist);
           }
+          if (planKey === 'B') recalculatePlanBPointLoads({ silent: false });
           saveState();
           autoRecalcTransitionIfReady();
         }
@@ -3053,6 +3276,10 @@
         const beam = getBeamById(hoist.beamId, planKey);
         const isNative = hoist.type === 'native';
         const transferOpts = beam ? getAlignedTransferOptionsForBeam(beam, planKey) : [];
+        const linkedPt = isB ? getLinkedLoadPointForHoist(hoist.id) : null;
+        const linkedStatusCls = linkedPt
+          ? (linkedPt.status === 'overload' ? 'border-rose-500/60 bg-rose-950/50 text-rose-200' : (linkedPt.status === 'high' ? 'border-amber-500/60 bg-amber-950/45 text-amber-200' : 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'))
+          : '';
 
         container.innerHTML = `
           <div class="bg-slate-800/80 border ${isNative ? 'border-cyan-500/50' : 'border-pink-500/50'} rounded-xl p-3.5 space-y-3">
@@ -3073,6 +3300,19 @@
               <div><span class="text-slate-400">X 座標：</span><strong class="font-mono text-slate-100">${beam ? beam.x.toFixed(1) : '-'} m</strong></div>
               <div><span class="text-slate-400">樑上 Y：</span><strong class="font-mono text-slate-100">${hoist.y.toFixed(2)} m</strong></div>
             </div>
+
+            ${linkedPt ? `
+              <div class="rounded-lg p-2.5 border text-xs space-y-1.5 ${linkedStatusCls}">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold">⚖️ 連動吊點 ${escapeHtml(linkedPt.label)} 即時承重</span>
+                  <span class="font-mono font-bold text-sm">${linkedPt.loadKg.toFixed(1)} kg <span class="text-[10px] opacity-80">(${linkedPt.utilPct}%)</span></span>
+                </div>
+                <div class="flex items-center justify-between text-[10.5px] opacity-90">
+                  <span>${linkedPt.isAdjusted ? `✎ 已遷就偏移 ΔX:${linkedPt.dxFromOrig > 0 ? '+' : ''}${linkedPt.dxFromOrig.toFixed(1)}m · ΔY:${linkedPt.dyFromOrig > 0 ? '+' : ''}${linkedPt.dyFromOrig.toFixed(2)}m` : '位於原始建議吊點位置'}</span>
+                  <button onclick="switchTab('loadcalc')" class="underline font-semibold hover:text-white">查看全部吊點</button>
+                </div>
+              </div>
+            ` : ''}
 
             ${isB ? `
               <div class="text-xs">
@@ -3138,7 +3378,7 @@
               </div>
             ` : `
               <div class="text-[11px] text-amber-200/90 bg-amber-950/40 border border-amber-500/40 rounded-lg p-2.5 leading-relaxed">
-                💡 在 <strong>Plan B 目標圖面</strong> 中，你可以直接把吊機跨區拖曳到任何一條 Beam 上設定目標位置，系統會自動計算從 Plan A 經唯一過軌點移動過來的最少步驟！
+                💡 在 <strong>Plan B 目標圖面</strong> 中，你可以直接把吊機跨區拖曳到任何一條 Beam 上或微調 Y 座標遷就位置，系統會即時重算各點承重，並自動計算從 Plan A 經唯一過軌點移動過來的最少步驟！
               </div>
             `}
 
@@ -3164,6 +3404,7 @@
             }
             hoist.beamId = newBeamId;
             hoist.y = validY;
+            recalculatePlanBPointLoads({ silent: false });
             saveState();
             autoRecalcTransitionIfReady();
             renderAll();
@@ -3180,6 +3421,7 @@
           swlEl.addEventListener('change', (e) => {
             hoist.swl = e.target.value;
             if (!isB) addLog('修改規格', `更新外加吊機 ${hoist.id} SWL 為 ${hoist.swl}`, hoist);
+            if (isB) recalculatePlanBPointLoads({ silent: false });
             saveState();
             renderAll();
           });
@@ -3202,6 +3444,7 @@
           hoist.y = ny;
           if (Math.abs(oldY - ny) > 0.01) {
             if (!isB) addLog('吊點移動', `${hoist.id} 於 ${hoist.beamId} 由 Y:${oldY.toFixed(2)}m 移至 Y:${ny.toFixed(2)}m`, hoist);
+            if (isB) recalculatePlanBPointLoads({ silent: false });
             saveState();
             autoRecalcTransitionIfReady();
           }
@@ -3216,6 +3459,7 @@
             openConfirm('拆除確認', `確定要從 Plan ${planKey} 拆除並移除外加吊機 ${hoist.id} (${hoist.swl}) 嗎？`, () => {
               store.hoists = store.hoists.filter(h => h.id !== hoist.id);
               if (!isB) addLog('移除外加', `拆除外加吊機 ${hoist.id} (${hoist.swl})，原位於 ${hoist.beamId}`, hoist);
+              if (isB) recalculatePlanBPointLoads({ silent: false });
               ui.selected = store.hoists.length > 0 ? { type: 'hoist', id: store.hoists[0].id, planKey } : null;
               saveState();
               autoRecalcTransitionIfReady();
@@ -3293,6 +3537,7 @@
           const oldX = beam.x;
           beam.x = clamp(val, bounds.minX, bounds.maxX);
           if (!isB) addLog('Beam定位', `${beam.id} 由 X:${oldX.toFixed(1)}m 定位至 X:${beam.x.toFixed(1)}m`);
+          if (isB) recalculatePlanBPointLoads({ silent: false });
           saveState();
           autoRecalcTransitionIfReady();
           renderAll();
@@ -3362,6 +3607,7 @@
       const oldX = beam.x;
       beam.x = tp.x;
       if (planKey === 'A') addLog('Beam對齊', `${beam.id} 由 X:${oldX.toFixed(1)}m 對齊至 ${tp.id} (X:${tp.x.toFixed(1)}m)`);
+      if (planKey === 'B') recalculatePlanBPointLoads({ silent: false });
       saveState();
       autoRecalcTransitionIfReady();
       renderAll();
@@ -4048,8 +4294,10 @@
       state.planB = {
         beams: JSON.parse(JSON.stringify(state.beams)),
         transferPoints: JSON.parse(JSON.stringify(state.transferPoints)),
-        hoists: JSON.parse(JSON.stringify(state.hoists))
+        hoists: JSON.parse(JSON.stringify(state.hoists)),
+        loadCalc: null
       };
+      if (ui.loadCalc.result) ui.loadCalc.result.appliedToPlanB = false;
       saveState();
       autoRecalcTransitionIfReady();
       renderAll();
@@ -4232,6 +4480,12 @@
               };
             }
             state = parsed;
+            if (state.planB && state.planB.loadCalc && state.planB.loadCalc.appliedToPlanB) {
+              ui.loadCalc.result = state.planB.loadCalc;
+              recalculatePlanBPointLoads({ silent: true });
+            } else {
+              ui.loadCalc.result = null;
+            }
             saveState();
             renderAll();
             showToast('已成功匯入 JSON 備份！', 'success');
@@ -4268,6 +4522,10 @@
     // INITIALIZATION
     // =========================================================================
     checkAndLoadSharedHash();
+    if (state.planB && state.planB.loadCalc && state.planB.loadCalc.appliedToPlanB) {
+      ui.loadCalc.result = state.planB.loadCalc;
+      recalculatePlanBPointLoads({ silent: true });
+    }
     switchTab('inspector');
     updateCanvasModeUI();
     applyViewBox();
