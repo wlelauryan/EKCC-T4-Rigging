@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Rolling Beam & Chain Hoist 調動規劃與記錄系統 (21m × 15m)</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
@@ -102,6 +102,9 @@
       </button>
       <button id="btnExportCSVTop" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-xs font-medium transition">
         匯出 CSV
+      </button>
+      <button id="btnExportPDFTop" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-medium transition">
+        📄 匯出 PDF
       </button>
       <button id="btnShareLink" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition flex items-center gap-1 shadow-sm">
         <span>🔗 分享連結</span>
@@ -299,7 +302,7 @@
 
             <label class="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer bg-slate-900/60 p-2 rounded-lg border border-slate-700/60">
               <input id="transAllowSwapCheck" type="checkbox" checked class="mt-0.5 accent-amber-400" />
-              <span><strong>智慧最省步：</strong>允許 12 部原生 1000kg 吊機依最短距離互換編號（自動以最佳配對減少過軌與移動次數）</span>
+              <span><strong>搬運後重新命名（最省步模式）：</strong>搬運時不綁定原編號，以物理最短路徑移動原生吊機與同 SWL 外加吊機，完成搬運後再統一重新命名為 Plan B 編號</span>
             </label>
 
             <button id="btnCalcTransition" class="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow">
@@ -437,6 +440,34 @@
         <button id="btnNativeShare" class="hidden px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">系統分享</button>
         <button id="btnCopyShareUrl" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">一鍵複製連結</button>
         <button onclick="closeModal('modalShareLink')" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXPORT PDF -->
+  <div id="modalExportPDF" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-amber-500/50 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold text-white">📄 匯出佈局圖 PDF (A4 橫向)</h2>
+        <button onclick="closeModal('modalExportPDF')" class="text-slate-400 hover:text-white text-lg">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-400 mb-1">匯出內容</label>
+          <select id="pdfPlanChoice" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-semibold focus:border-amber-500 focus:outline-none">
+            <option value="A">Plan A（目前佈局圖）</option>
+            <option value="B">Plan B（目標佈局圖）</option>
+            <option value="AB">Plan A + Plan B（雙頁對照）</option>
+          </select>
+        </div>
+        <label class="flex items-start gap-2 text-slate-300 cursor-pointer bg-slate-800/70 p-2.5 rounded-lg border border-slate-700">
+          <input id="pdfIncludeTable" type="checkbox" checked class="mt-0.5 accent-amber-400" />
+          <span><strong>附帶吊機與 Beam 座標清單頁：</strong>在佈局圖之後自動附上一頁完整吊機編號、SWL、所在樑、X/Y 座標與負重備註表</span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modalExportPDF')" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium">取消</button>
+        <button id="btnConfirmExportPDF" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition">產生並下載 PDF</button>
       </div>
     </div>
   </div>
@@ -1386,6 +1417,27 @@
               fill: 'rgba(52, 211, 153, 0.2)', stroke: '#34d399', 'stroke-width': '2.2'
             }));
           }
+        } else if (st.category === 'rename' && Array.isArray(st.renameMap)) {
+          st.renameMap.filter(r => r.fromId !== r.toId).forEach(r => {
+            const h = getHoistById(r.fromId, 'A') || getHoistById(r.toId, 'A');
+            const b = h ? getBeamById(h.beamId, 'A') : getBeamById(r.beamId, 'A');
+            if (!b) return;
+            const x = meterToSvgX(b.x);
+            const y = beamLocalYToSvgY(b.zone, h ? h.y : 1.5);
+            g.appendChild(svgEl('circle', {
+              cx: x, cy: y, r: 20,
+              fill: 'rgba(167, 139, 250, 0.22)', stroke: '#a78bfa', 'stroke-width': '2.4',
+              'stroke-dasharray': '4 2'
+            }));
+            g.appendChild(svgEl('rect', {
+              x: x - 34, y: y - 34, width: 68, height: 16, rx: 4,
+              fill: 'rgba(76, 29, 149, 0.94)', stroke: '#c4b5fd', 'stroke-width': '1'
+            }));
+            g.appendChild(svgEl('text', {
+              x, y: y - 22.5, 'text-anchor': 'middle',
+              fill: '#ede9fe', 'font-size': '9', 'font-family': 'JetBrains Mono, monospace', 'font-weight': '700'
+            }, `${r.fromId}➔${r.toId}`));
+          });
         }
         return;
       }
@@ -1788,15 +1840,32 @@
 
     window.addEventListener('pointercancel', (e) => {
       ui.pointers.delete(e.pointerId);
-      ui.pinch = null;
-      ui.drag = null;
-      [svgRoot, svgRootB].forEach(s => s.classList.remove('panning'));
-      clearDragOverlays();
+      if (ui.pointers.size < 2) ui.pinch = null;
+      if (ui.drag && ui.drag.pointerId === e.pointerId) {
+        ui.drag = null;
+        [svgRoot, svgRootB].forEach(s => s.classList.remove('panning'));
+        clearDragOverlays();
+      }
     });
 
     // =========================================================================
-    // A -> B MINIMUM STEPS TRANSITION PLANNER (HUNGARIAN + PHYSICAL ROUTING)
+    // A -> B MINIMUM STEPS TRANSITION OPTIMIZER (HUNGARIAN + POST-MOVE RENAME)
     // =========================================================================
+    function estimateHoistMoveCost(hA, hB) {
+      if (hA.beamId === hB.beamId) {
+        const dy = Math.abs(hA.y - hB.y);
+        return dy <= 0.05 ? 0 : 1 + dy * 0.01;
+      }
+      const zA = parseInt(hA.beamId.slice(1, 2), 10);
+      const zB = parseInt(hB.beamId.slice(1, 2), 10);
+      const dy = Math.abs(hA.y - hB.y);
+      if (zA === zB) {
+        // Same zone different beam requires 2 transfer steps (adjacent zone & back)
+        return 20 + dy * 0.01;
+      }
+      return Math.abs(zA - zB) * 10 + dy * 0.01;
+    }
+
     function solveHungarian(costMatrix) {
       const n = costMatrix.length;
       if (n === 0) return [];
@@ -1818,16 +1887,27 @@
           for (let j = 1; j <= n; j++) {
             if (!used[j]) {
               const cur = costMatrix[i0 - 1][j - 1] - u[i0] - v[j];
-              if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
-              if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+              if (cur < minv[j]) {
+                minv[j] = cur;
+                way[j] = j0;
+              }
+              if (minv[j] < delta) {
+                delta = minv[j];
+                j1 = j;
+              }
             }
           }
           for (let j = 0; j <= n; j++) {
-            if (used[j]) { u[p[j]] += delta; v[j] -= delta; }
-            else { minv[j] -= delta; }
+            if (used[j]) {
+              u[p[j]] += delta;
+              v[j] -= delta;
+            } else {
+              minv[j] -= delta;
+            }
           }
           j0 = j1;
         } while (p[j0] !== 0);
+
         do {
           const j1 = way[j0];
           p[j0] = p[j1];
@@ -1842,17 +1922,7 @@
       return assignment;
     }
 
-    function estimateHoistMoveCost(hA, hB) {
-      const zA = parseInt(hA.beamId.slice(1, 2), 10);
-      const zB = parseInt(hB.beamId.slice(1, 2), 10);
-      if (hA.beamId === hB.beamId) {
-        return Math.abs(hA.y - hB.y) <= 0.05 ? 0 : 1 + Math.abs(hA.y - hB.y) * 0.01;
-      }
-      if (zA === zB) return 20 + Math.abs(hA.y - hB.y) * 0.01; // Same zone different beam requires 2 transfers via adjacent zone
-      return Math.abs(zA - zB) * 10 + Math.abs(hA.y - hB.y) * 0.01;
-    }
-
-    function computeTransitionPlan(layoutA, layoutB, allowNativeSwap = true) {
+    function computeTransitionPlan(layoutA, layoutB, allowPostRename = true) {
       const steps = [];
       let stepNo = 1;
 
@@ -1876,43 +1946,93 @@
         }
       });
 
-      // 2. Remove Extra Hoists not in B
-      const extrasA = layoutA.hoists.filter(h => h.type === 'extra');
-      const extrasB = layoutB.hoists.filter(h => h.type === 'extra');
-      extrasA.forEach(hA => {
-        if (!extrasB.some(hB => hB.id === hA.id)) {
-          steps.push({
-            stepNo: stepNo++,
-            category: 'remove_extra',
-            hoistId: hA.id,
-            beamId: hA.beamId,
-            targetY: hA.y,
-            title: `拆除外加吊機 ${hA.id}`,
-            detail: `自 ${hA.beamId} (Y:${hA.y.toFixed(2)}m) 拆除`,
-            done: false
-          });
-        }
-      });
-
-      // 3. Pair Native Hoists & Surviving Extra Hoists
+      // 2. Pair Hoists (Native & Extra) — Ignore IDs during move if allowPostRename is enabled
       const pairs = [];
+      const toRemoveExtras = [];
+      const toAddExtras = [];
+
       const nativesA = layoutA.hoists.filter(h => h.type === 'native');
       const nativesB = layoutB.hoists.filter(h => h.type === 'native');
+      const extrasA = layoutA.hoists.filter(h => h.type === 'extra');
+      const extrasB = layoutB.hoists.filter(h => h.type === 'extra');
 
-      if (allowNativeSwap && nativesA.length === nativesB.length && nativesA.length > 0) {
-        const costMatrix = nativesA.map(hA => nativesB.map(hB => estimateHoistMoveCost(hA, hB)));
-        const assign = solveHungarian(costMatrix);
-        nativesA.forEach((hA, i) => pairs.push({ src: hA, dst: nativesB[assign[i]] }));
+      if (allowPostRename) {
+        // Match Native Hoists by minimum physical move cost
+        if (nativesA.length === nativesB.length && nativesA.length > 0) {
+          const costMatrix = nativesA.map(hA => nativesB.map(hB => estimateHoistMoveCost(hA, hB)));
+          const assign = solveHungarian(costMatrix);
+          nativesA.forEach((hA, i) => pairs.push({ src: hA, dst: nativesB[assign[i]] }));
+        } else {
+          nativesA.forEach(hA => {
+            const dst = nativesB.find(hB => hB.id === hA.id);
+            if (dst) pairs.push({ src: hA, dst });
+          });
+        }
+
+        // Match Extra Hoists grouped by same SWL to avoid unnecessary removal/re-installation & moves
+        const swlSet = new Set([...extrasA.map(h => h.swl), ...extrasB.map(h => h.swl)]);
+        swlSet.forEach(swl => {
+          const listA = extrasA.filter(h => h.swl === swl);
+          const listB = extrasB.filter(h => h.swl === swl);
+          const m = listA.length;
+          const k = listB.length;
+          if (m === 0) {
+            listB.forEach(hB => toAddExtras.push(hB));
+            return;
+          }
+          if (k === 0) {
+            listA.forEach(hA => toRemoveExtras.push(hA));
+            return;
+          }
+          const dim = Math.max(m, k);
+          const costMatrix = Array.from({ length: dim }, (_, i) =>
+            Array.from({ length: dim }, (_, j) =>
+              (i < m && j < k) ? estimateHoistMoveCost(listA[i], listB[j]) : 0
+            )
+          );
+          const assign = solveHungarian(costMatrix);
+          const matchedB = new Set();
+          for (let i = 0; i < m; i++) {
+            const j = assign[i];
+            if (j < k) {
+              pairs.push({ src: listA[i], dst: listB[j] });
+              matchedB.add(j);
+            } else {
+              toRemoveExtras.push(listA[i]);
+            }
+          }
+          for (let j = 0; j < k; j++) {
+            if (!matchedB.has(j)) toAddExtras.push(listB[j]);
+          }
+        });
       } else {
+        // Strict ID matching
         nativesA.forEach(hA => {
           const dst = nativesB.find(hB => hB.id === hA.id);
           if (dst) pairs.push({ src: hA, dst });
         });
+        extrasA.forEach(hA => {
+          const dst = extrasB.find(hB => hB.id === hA.id);
+          if (dst) pairs.push({ src: hA, dst });
+          else toRemoveExtras.push(hA);
+        });
+        extrasB.forEach(hB => {
+          if (!extrasA.some(hA => hA.id === hB.id)) toAddExtras.push(hB);
+        });
       }
 
-      extrasA.forEach(hA => {
-        const dst = extrasB.find(hB => hB.id === hA.id);
-        if (dst) pairs.push({ src: hA, dst });
+      // 3. Remove Extra Hoists not needed in Plan B
+      toRemoveExtras.forEach(hA => {
+        steps.push({
+          stepNo: stepNo++,
+          category: 'remove_extra',
+          hoistId: hA.id,
+          beamId: hA.beamId,
+          targetY: hA.y,
+          title: `拆除外加吊機 ${hA.id} (${hA.swl})`,
+          detail: `自 ${hA.beamId} (Y:${hA.y.toFixed(2)}m) 拆除`,
+          done: false
+        });
       });
 
       // 4. Cross-Zone & Same-Zone Beam Transfers
@@ -1925,7 +2045,7 @@
         if (src.beamId === dst.beamId) return;
         const zSrc = parseInt(src.beamId.slice(1, 2), 10);
         const zDst = parseInt(dst.beamId.slice(1, 2), 10);
-        const noteSwap = src.id !== dst.id ? ` (代替目標 ${dst.id})` : '';
+        const noteSwap = src.id !== dst.id ? ` (完成後命名 ➔ ${dst.id})` : '';
 
         if (zSrc === zDst) {
           // Same zone different beam: hop to adjacent zone and back
@@ -1986,20 +2106,18 @@
       });
 
       // 5. Add New Extra Hoists
-      extrasB.forEach(hB => {
-        if (!extrasA.some(hA => hA.id === hB.id)) {
-          steps.push({
-            stepNo: stepNo++,
-            category: 'add_extra',
-            hoistId: hB.id,
-            hoistData: JSON.parse(JSON.stringify(hB)),
-            beamId: hB.beamId,
-            targetY: hB.y,
-            title: `加裝外加吊機 ${hB.id} (${hB.swl})`,
-            detail: `安裝於 ${hB.beamId} (Y:${hB.y.toFixed(2)}m)`,
-            done: false
-          });
-        }
+      toAddExtras.forEach(hB => {
+        steps.push({
+          stepNo: stepNo++,
+          category: 'add_extra',
+          hoistId: hB.id,
+          hoistData: JSON.parse(JSON.stringify(hB)),
+          beamId: hB.beamId,
+          targetY: hB.y,
+          title: `加裝外加吊機 ${hB.id} (${hB.swl})`,
+          detail: `安裝於 ${hB.beamId} (Y:${hB.y.toFixed(2)}m)`,
+          done: false
+        });
       });
 
       // 6. Final Beam X Positioning
@@ -2021,7 +2139,7 @@
       // 7. Same-Beam Y Fine Adjustment
       pairs.forEach(({ src, dst }) => {
         if (src.beamId === dst.beamId && Math.abs(src.y - dst.y) > 0.05) {
-          const noteSwap = src.id !== dst.id ? ` (對應 ${dst.id})` : '';
+          const noteSwap = src.id !== dst.id ? ` (完成後命名 ➔ ${dst.id})` : '';
           steps.push({
             stepNo: stepNo++,
             category: 'hoist_y',
@@ -2034,6 +2152,31 @@
           });
         }
       });
+
+      // 8. Post-Move Hoist Renaming (Re-assign Plan B IDs & loads after physical moves)
+      if (allowPostRename) {
+        const renameMap = pairs
+          .filter(({ src, dst }) => src.id !== dst.id || (src.load || '') !== (dst.load || '') || src.status !== dst.status)
+          .map(({ src, dst }) => ({
+            fromId: src.id,
+            toId: dst.id,
+            beamId: dst.beamId,
+            toLoad: dst.load || '',
+            toStatus: dst.status || '使用中'
+          }));
+        const idChanges = renameMap.filter(r => r.fromId !== r.toId);
+        if (idChanges.length > 0) {
+          steps.push({
+            stepNo: stepNo++,
+            category: 'rename',
+            renameMap,
+            idChangesCount: idChanges.length,
+            title: `搬運完成後重新命名吊機（${idChanges.length} 部更新為 Plan B 編號）`,
+            detail: idChanges.map(r => `${r.fromId}➔${r.toId}`).join('、'),
+            done: false
+          });
+        }
+      }
 
       return steps;
     }
@@ -2073,10 +2216,11 @@
         return;
       }
       const steps = computeTransitionPlan(layoutA, layoutB, ui.transition.allowNativeSwap);
+      const physicalStepsCount = steps.filter(s => s.category !== 'rename').length;
       let saved = 0;
       if (ui.transition.allowNativeSwap) {
         const strictSteps = computeTransitionPlan(layoutA, layoutB, false);
-        saved = Math.max(0, strictSteps.length - steps.length);
+        saved = Math.max(0, strictSteps.length - physicalStepsCount);
       }
       ui.transition.steps = steps;
       ui.transition.savedSteps = saved;
@@ -2085,10 +2229,11 @@
       ui.highlightTaskId = null;
       ui.highlightStep = steps.length > 0 ? steps[0] : null;
       if (showNotification) {
+        const hasRename = steps.some(s => s.category === 'rename');
         showToast(
           steps.length === 0
             ? 'Plan A 與 Plan B 佈局相同，無需移動'
-            : `計算完成：共需最少 ${steps.length} 步${saved > 0 ? `（智慧互換已節省 ${saved} 步）` : ''}`,
+            : `計算完成：實體搬運 ${physicalStepsCount} 步${hasRename ? ' + 1 步重新命名' : ''}${saved > 0 ? `（較固定編號省 ${saved} 步）` : ''}`,
           'success'
         );
       }
@@ -2150,6 +2295,30 @@
           if (validY !== null) h.y = validY;
           addLog('A➔B微調', st.title, h);
         }
+      } else if (st.category === 'rename' && Array.isArray(st.renameMap)) {
+        const pendingPhysical = ui.transition.steps.filter((s, i) => i < idx && !s.done && s.category !== 'rename').length;
+        if (pendingPhysical > 0) {
+          showToast(`尚有 ${pendingPhysical} 個搬運步驟未執行，建議先完成搬運再重新命名`, 'warning');
+          return;
+        }
+        const prevSelId = (ui.selected && ui.selected.planKey === 'A' && ui.selected.type === 'hoist') ? ui.selected.id : null;
+        let selUpdated = false;
+        const updates = [];
+        st.renameMap.forEach(item => {
+          const h = getHoistById(item.fromId, 'A');
+          if (h) updates.push({ hoist: h, item });
+        });
+        updates.forEach(({ hoist, item }) => {
+          if (!selUpdated && prevSelId && hoist.id === prevSelId) {
+            ui.selected.id = item.toId;
+            selUpdated = true;
+          }
+          hoist.id = item.toId;
+          hoist.load = item.toLoad;
+          hoist.status = item.toStatus;
+        });
+        const idSummary = st.renameMap.filter(r => r.fromId !== r.toId).map(r => `${r.fromId}➔${r.toId}`).join('、');
+        addLog('重新命名', `完成搬運後重新命名吊機：${idSummary}`);
       }
 
       st.done = true;
@@ -2564,14 +2733,17 @@
       }
 
       const steps = ui.transition.steps;
+      const physicalCount = steps.filter(s => s.category !== 'rename').length;
+      const hasRenameStep = steps.some(s => s.category === 'rename');
       const doneCnt = steps.filter(s => s.done).length;
       sumEl.classList.remove('hidden');
       sumEl.innerHTML = `
-        <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 flex items-center justify-between text-xs">
-          <div>
-            <span class="text-slate-400">最少總步數：</span>
-            <strong class="font-mono text-amber-300 text-sm">${steps.length} 步</strong>
-            ${ui.transition.savedSteps > 0 ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40 text-[10px]">智慧互換省 ${ui.transition.savedSteps} 步</span>` : ''}
+        <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-1.5 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-slate-400">實體搬運：</span>
+            <strong class="font-mono text-amber-300 text-sm">${physicalCount} 步</strong>
+            ${hasRenameStep ? `<span class="px-1.5 py-0.5 rounded bg-violet-950 text-violet-300 border border-violet-500/50 text-[10px] font-semibold">+1 命名</span>` : ''}
+            ${ui.transition.savedSteps > 0 ? `<span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40 text-[10px]">省 ${ui.transition.savedSteps} 步</span>` : ''}
           </div>
           <span class="font-mono text-[11px] text-slate-400">完成 ${doneCnt}/${steps.length}</span>
         </div>
@@ -2584,17 +2756,18 @@
 
       listEl.innerHTML = steps.map((st, idx) => {
         const isAct = idx === ui.transition.activeStepIdx;
+        const isRename = st.category === 'rename';
         return `
-          <div onclick="selectTransitionStep(${idx})" class="p-2.5 rounded-xl border cursor-pointer transition ${st.done ? 'bg-slate-900/50 border-slate-800 opacity-60' : (isAct ? 'bg-amber-950/40 border-amber-400/70' : 'bg-slate-800/70 border-slate-700 hover:border-slate-500')}">
+          <div onclick="selectTransitionStep(${idx})" class="p-2.5 rounded-xl border cursor-pointer transition ${st.done ? 'bg-slate-900/50 border-slate-800 opacity-60' : (isRename ? (isAct ? 'bg-violet-950/60 border-violet-400' : 'bg-violet-950/35 border-violet-500/60 hover:border-violet-400') : (isAct ? 'bg-amber-950/40 border-amber-400/70' : 'bg-slate-800/70 border-slate-700 hover:border-slate-500'))}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <div class="text-xs font-bold ${st.done ? 'line-through text-slate-400' : 'text-white'}">
-                  <span class="font-mono text-amber-400 mr-1">#${st.stepNo}</span>${escapeHtml(st.title)}
+                <div class="text-xs font-bold ${st.done ? 'line-through text-slate-400' : (isRename ? 'text-violet-200' : 'text-white')}">
+                  <span class="font-mono ${isRename ? 'text-violet-400' : 'text-amber-400'} mr-1">${isRename ? '🏷️' : `#${st.stepNo}`}</span>${escapeHtml(st.title)}
                 </div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(st.detail)}</div>
+                <div class="text-[11px] ${isRename ? 'text-violet-300/90 font-mono' : 'text-slate-400'} mt-0.5 break-all">${escapeHtml(st.detail)}</div>
               </div>
               ${!st.done
-                ? `<button onclick="event.stopPropagation(); executeTransitionStep(${idx})" class="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition">執行此步</button>`
+                ? `<button onclick="event.stopPropagation(); executeTransitionStep(${idx})" class="shrink-0 px-2.5 py-1 rounded-lg ${isRename ? 'bg-violet-600 hover:bg-violet-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white text-[11px] font-semibold transition">${isRename ? '一鍵改名' : '執行此步'}</button>`
                 : `<span class="shrink-0 text-[11px] text-emerald-400 font-semibold">✓ 完成</span>`
               }
             </div>
@@ -2786,6 +2959,320 @@
     }
 
     // =========================================================================
+    // PDF EXPORT (HIGH-RES A4 LANDSCAPE CAD LAYOUT + OPTIONAL HOIST TABLE)
+    // =========================================================================
+    function renderSvgToImage(svgElement) {
+      return new Promise((resolve, reject) => {
+        try {
+          const clone = svgElement.cloneNode(true);
+          clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+          clone.setAttribute('viewBox', `0 0 ${BASE_VB_W} ${BASE_VB_H}`);
+          clone.setAttribute('width', String(BASE_VB_W));
+          clone.setAttribute('height', String(BASE_VB_H));
+
+          // Clear transient drag overlays so exported diagram is clean
+          const spacingLayer = clone.querySelector('.layer-spacing');
+          if (spacingLayer) spacingLayer.innerHTML = '';
+          const tipLayer = clone.querySelector('.layer-tooltip');
+          if (tipLayer) tipLayer.innerHTML = '';
+
+          const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+          styleEl.textContent = `text { font-family: "Inter", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }`;
+          clone.insertBefore(styleEl, clone.firstChild);
+
+          const xml = new XMLSerializer().serializeToString(clone);
+          const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            resolve(img);
+          };
+          img.onerror = (err) => {
+            URL.revokeObjectURL(url);
+            reject(err);
+          };
+          img.src = url;
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+
+    async function buildLayoutPdfPageDataUrl(planKey) {
+      const store = getPlanStore(planKey);
+      const svg = getSvgByPlan(planKey);
+      const img = await renderSvgToImage(svg);
+
+      // A4 Landscape at ~200 DPI (2338 x 1654 px)
+      const W = 2338;
+      const H = 1654;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      // Deep CAD background
+      ctx.fillStyle = '#090f1d';
+      ctx.fillRect(0, 0, W, H);
+
+      // Header bar
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, W, 136);
+      ctx.strokeStyle = planKey === 'B' ? '#d97706' : '#0284c7';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 136);
+      ctx.lineTo(W, 136);
+      ctx.stroke();
+
+      const nativeCnt = store.hoists.filter(h => h.type === 'native').length;
+      const extraCnt = store.hoists.filter(h => h.type === 'extra').length;
+      const planLabel = planKey === 'B' ? 'PLAN B · 目標佈局圖' : 'PLAN A · 目前佈局圖';
+
+      // Plan badge
+      ctx.fillStyle = planKey === 'B' ? '#78350f' : '#0c4a6e';
+      ctx.fillRect(54, 30, 310, 44);
+      ctx.strokeStyle = planKey === 'B' ? '#fbbf24' : '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(54, 30, 310, 44);
+      ctx.fillStyle = planKey === 'B' ? '#fde68a' : '#bae6fd';
+      ctx.font = 'bold 24px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillText(planLabel, 76, 61);
+
+      // Title & subtitle
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 34px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillText(state.subtitle || 'Rolling Beam & Chain Hoist 吊掛佈局圖', 388, 63);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '21px "JetBrains Mono", "PingFang TC", "Microsoft JhengHei", monospace';
+      ctx.fillText(
+        `場地規格: 21.0m × 15.0m (3×3m 網格)  |  原生吊機: ${nativeCnt}/12 (1000kg)  |  外加吊機: ${extraCnt} 部  |  間距限制: ≥0.60m`,
+        54,
+        112
+      );
+
+      // Right timestamp
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '20px "JetBrains Mono", monospace';
+      ctx.fillText(`匯出時間: ${formatTime(new Date())}`, W - 54, 58);
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(`X軸方向: ${state.flipX ? '左 0m ➔ 右 21m' : '左 21m ➔ 右 0m'}`, W - 54, 108);
+      ctx.textAlign = 'left';
+
+      // Draw crisp SVG diagram centered
+      const marginX = 48;
+      const availW = W - marginX * 2;
+      const availH = H - 156 - 118;
+      const scale = Math.min(availW / BASE_VB_W, availH / BASE_VB_H);
+      const drawW = BASE_VB_W * scale;
+      const drawH = BASE_VB_H * scale;
+      const drawX = (W - drawW) / 2;
+      const drawY = 152 + (availH - drawH) / 2;
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+      // Footer legend & Transfer Points summary
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, H - 102, W, 102);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, H - 102);
+      ctx.lineTo(W, H - 102);
+      ctx.stroke();
+
+      // Legend items
+      const drawLegend = (lx, color, stroke, shape, label) => {
+        if (shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(lx + 12, H - 62, 10, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        } else if (shape === 'diamond') {
+          ctx.save();
+          ctx.translate(lx + 12, H - 62);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = color;
+          ctx.fillRect(-8, -8, 16, 16);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-8, -8, 16, 16);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = color;
+          ctx.fillRect(lx, H - 68, 24, 12);
+        }
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '20px "PingFang TC", "Microsoft JhengHei", sans-serif';
+        ctx.fillText(label, lx + 34, H - 55);
+      };
+
+      drawLegend(54, '#0891b2', '#67e8f9', 'circle', '原生吊機 (1000kg)');
+      drawLegend(320, '#db2777', '#fdba74', 'diamond', '外加吊機');
+      drawLegend(500, '#38bdf8', '#bae6fd', 'rect', 'Rolling Beam (≥0.6m)');
+      drawLegend(810, '#15803d', '#4ade80', 'rect', '過軌點已對齊');
+
+      const tpText = store.transferPoints.map(tp => `${tp.id}: ${tp.x.toFixed(1)}m`).join('   |   ');
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '19px "JetBrains Mono", "PingFang TC", sans-serif';
+      ctx.fillText(`唯一過軌點座標：${tpText}`, 54, H - 20);
+
+      return canvas.toDataURL('image/png');
+    }
+
+    function buildHoistTablePdfPageDataUrl(planKey) {
+      const store = getPlanStore(planKey);
+      const W = 2338;
+      const H = 1654;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+
+      // Header
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, W, 118);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 32px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillText(`Plan ${planKey} 吊機與 Rolling Beam 座標清單`, 54, 56);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '20px "JetBrains Mono", "PingFang TC", sans-serif';
+      ctx.fillText(`${state.subtitle}   |   匯出時間: ${formatTime(new Date())}   |   共 ${store.hoists.length} 部吊機`, 54, 96);
+
+      // Table columns
+      const cols = [
+        { title: '吊機編號', x: 54, w: 180 },
+        { title: '類別', x: 234, w: 160 },
+        { title: 'SWL', x: 394, w: 150 },
+        { title: '所在區域', x: 544, w: 150 },
+        { title: '所在樑', x: 694, w: 170 },
+        { title: '樑 X 座標', x: 864, w: 180 },
+        { title: '樑上 Y 座標', x: 1044, w: 190 },
+        { title: '狀態', x: 1234, w: 150 },
+        { title: '負重項目 / 備註', x: 1384, w: 900 }
+      ];
+
+      let y = 160;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(44, y - 34, W - 88, 48);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 22px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      cols.forEach(c => ctx.fillText(c.title, c.x, y));
+
+      y += 46;
+      const sortedHoists = [...store.hoists].sort((a, b) => {
+        if (a.type !== b.type) return a.type === 'native' ? -1 : 1;
+        return a.id.localeCompare(b.id, undefined, { numeric: true });
+      });
+
+      const rowH = 44;
+      sortedHoists.forEach((h, idx) => {
+        if (y > H - 180) return;
+        const beam = getBeamById(h.beamId, planKey);
+        if (idx % 2 === 1) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(44, y - 30, W - 88, rowH);
+        }
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(44, y + 14);
+        ctx.lineTo(W - 44, y + 14);
+        ctx.stroke();
+
+        ctx.font = 'bold 21px "JetBrains Mono", monospace';
+        ctx.fillStyle = h.type === 'native' ? '#0e7490' : '#be185d';
+        ctx.fillText(h.id, cols[0].x, y);
+
+        ctx.font = '20px "PingFang TC", "Microsoft JhengHei", sans-serif';
+        ctx.fillStyle = '#334155';
+        ctx.fillText(h.type === 'native' ? '原生吊機' : '外加吊機', cols[1].x, y);
+        ctx.fillText(h.swl || '-', cols[2].x, y);
+        ctx.fillText(beam ? `第 ${beam.zone} 區` : '-', cols[3].x, y);
+        ctx.font = '20px "JetBrains Mono", monospace';
+        ctx.fillText(h.beamId, cols[4].x, y);
+        ctx.fillText(beam ? `${beam.x.toFixed(1)} m` : '-', cols[5].x, y);
+        ctx.fillText(`${h.y.toFixed(2)} m`, cols[6].x, y);
+        ctx.font = '20px "PingFang TC", "Microsoft JhengHei", sans-serif';
+        ctx.fillText(h.status || '使用中', cols[7].x, y);
+        ctx.fillText(String(h.load || '-').slice(0, 42), cols[8].x, y);
+
+        y += rowH;
+      });
+
+      // Rolling Beams compact summary at bottom
+      const beamBaseY = Math.max(y + 42, H - 150);
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(44, beamBaseY - 32, W - 88, 124);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 20px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillText(`Rolling Beam 位置總覽 (Plan ${planKey})：`, 58, beamBaseY);
+
+      ctx.font = '18px "JetBrains Mono", "PingFang TC", monospace';
+      ctx.fillStyle = '#334155';
+      for (let z = 1; z <= 5; z++) {
+        const zBeams = getBeamsInZone(z, planKey).map(b => `${b.id}:${b.x.toFixed(1)}m`).join('  ');
+        const rowOffset = z <= 3 ? 0 : 1;
+        const colOffset = z <= 3 ? (z - 1) : (z - 4);
+        ctx.fillText(`第${z}區 [ ${zBeams} ]`, 58 + colOffset * 740, beamBaseY + 34 + rowOffset * 34);
+      }
+
+      return canvas.toDataURL('image/png');
+    }
+
+    async function exportLayoutPDF() {
+      const choice = document.getElementById('pdfPlanChoice').value || 'A';
+      const includeTable = document.getElementById('pdfIncludeTable').checked;
+      closeModal('modalExportPDF');
+
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        showToast('PDF 元件尚未載入，請確認網路連線後重試', 'error');
+        return;
+      }
+
+      showToast('正在產生高解析度 PDF 佈局圖...', 'info');
+      try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const planKeys = choice === 'AB' ? ['A', 'B'] : [choice];
+
+        let isFirstPage = true;
+        for (const pk of planKeys) {
+          if (!isFirstPage) doc.addPage('a4', 'landscape');
+          isFirstPage = false;
+          const layoutImg = await buildLayoutPdfPageDataUrl(pk);
+          doc.addImage(layoutImg, 'PNG', 0, 0, 297, 210);
+
+          if (includeTable) {
+            doc.addPage('a4', 'landscape');
+            const tableImg = buildHoistTablePdfPageDataUrl(pk);
+            doc.addImage(tableImg, 'PNG', 0, 0, 297, 210);
+          }
+        }
+
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        const ts = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+        doc.save(`rigging_layout_Plan${choice}_${ts}.pdf`);
+        addLog('匯出PDF', `已匯出 Plan ${choice} 佈局圖 PDF${includeTable ? '（含吊機座標清單）' : ''}`);
+        saveState();
+        renderLogsPanel();
+        showToast('PDF 佈局圖已成功匯出！', 'success');
+      } catch (err) {
+        console.error('PDF export failed:', err);
+        showToast('匯出 PDF 時發生錯誤，請重試', 'error');
+      }
+    }
+
+    // =========================================================================
     // EVENT LISTENERS
     // =========================================================================
     document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -2822,6 +3309,13 @@
 
     document.getElementById('btnExportCSVTop').addEventListener('click', exportLogsCSV);
     document.getElementById('btnExportTransitionCSV').addEventListener('click', exportTransitionCSV);
+    document.getElementById('btnExportPDFTop').addEventListener('click', () => {
+      document.getElementById('pdfPlanChoice').value = ui.canvasMode === 'B' ? 'B' : 'A';
+      const m = document.getElementById('modalExportPDF');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    });
+    document.getElementById('btnConfirmExportPDF').addEventListener('click', exportLayoutPDF);
 
     // Share Link Modal
     document.getElementById('btnShareLink').addEventListener('click', () => {
