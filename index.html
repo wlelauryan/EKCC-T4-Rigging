@@ -373,6 +373,38 @@
               </div>
             </div>
 
+            <!-- Rigging Point Count Mode (Auto vs Manual) -->
+            <div class="bg-slate-900/70 border border-slate-700/80 rounded-lg p-2 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-[11px] font-semibold text-indigo-300">吊點數目設定</label>
+                <select id="lcPointMode" class="bg-slate-950 border border-slate-700 rounded-md px-2 py-1 text-[11px] text-slate-100 focus:border-indigo-500 focus:outline-none">
+                  <option value="auto" selected>自動建議數目</option>
+                  <option value="manual_total">手動指定總點數</option>
+                  <option value="manual_grid">手動指定陣列 (X × Y)</option>
+                </select>
+              </div>
+
+              <div id="lcManualTotalWrap" class="hidden flex items-center justify-between gap-2">
+                <span class="text-[11px] text-slate-400">指定總吊點數 (1–25)</span>
+                <div class="flex items-center gap-1">
+                  <button type="button" id="btnLcTotalDec" class="w-7 h-7 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-mono font-bold transition">−</button>
+                  <input id="lcManualTotal" type="number" min="1" max="25" step="1" value="4" class="w-16 bg-slate-950 border border-indigo-500/60 rounded-md px-2 py-1 text-center font-mono font-bold text-indigo-300 focus:border-indigo-400 focus:outline-none" />
+                  <button type="button" id="btnLcTotalInc" class="w-7 h-7 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-mono font-bold transition">+</button>
+                </div>
+              </div>
+
+              <div id="lcManualGridWrap" class="hidden grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[10px] text-slate-400 mb-0.5">X 軸點數 (1–5)</label>
+                  <input id="lcManualNx" type="number" min="1" max="5" step="1" value="2" class="w-full bg-slate-950 border border-indigo-500/60 rounded-md px-2 py-1 text-center font-mono font-bold text-indigo-300 focus:border-indigo-400 focus:outline-none" />
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400 mb-0.5">Y 軸點數 (1–5)</label>
+                  <input id="lcManualNy" type="number" min="1" max="5" step="1" value="2" class="w-full bg-slate-950 border border-indigo-500/60 rounded-md px-2 py-1 text-center font-mono font-bold text-indigo-300 focus:border-indigo-400 focus:outline-none" />
+                </div>
+              </div>
+            </div>
+
             <details class="bg-slate-900/60 border border-slate-700/70 rounded-lg px-2.5 py-1.5">
               <summary class="text-[11px] text-slate-300 cursor-pointer select-none font-medium">進階：重心偏移量 ΔX / ΔY（預設 0 表示均勻分佈）</summary>
               <div class="grid grid-cols-2 gap-2 pt-2 pb-1">
@@ -388,7 +420,7 @@
             </details>
 
             <button id="btnCalcRiggingPoints" class="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition shadow">
-              計算建議吊點與承重分佈
+              計算吊點與承重分佈
             </button>
           </div>
 
@@ -1790,72 +1822,191 @@
       const maxSpan = clamp(parseFloat(document.getElementById('lcMaxSpan').value) || 6.0, 1.0, 12.0);
       const cogX = parseFloat(document.getElementById('lcCogX').value) || 0;
       const cogY = parseFloat(document.getElementById('lcCogY').value) || 0;
+      const pointModeEl = document.getElementById('lcPointMode');
+      const pointMode = pointModeEl ? pointModeEl.value : 'auto';
 
       const safeCapPerPoint = swl * safetyPct;
       const minPtsByWeight = Math.max(1, Math.ceil(weight / safeCapPerPoint));
 
-      // Determine grid counts nx (along X) and ny (along Y)
-      let nx = 1;
-      let ny = 1;
+      // 1. Always compute automatic recommended grid counts (recNx × recNy)
+      let recNx = 1;
+      let recNy = 1;
 
       if (shape === 'point') {
-        nx = minPtsByWeight <= 1 ? 1 : Math.min(5, minPtsByWeight);
-        ny = 1;
+        recNx = minPtsByWeight <= 1 ? 1 : Math.min(5, minPtsByWeight);
+        recNy = 1;
         if (minPtsByWeight > 5) {
-          nx = Math.ceil(Math.sqrt(minPtsByWeight));
-          ny = Math.ceil(minPtsByWeight / nx);
+          recNx = Math.ceil(Math.sqrt(minPtsByWeight));
+          recNy = Math.ceil(minPtsByWeight / recNx);
         }
       } else if (shape === 'linear') {
-        ny = 1;
-        nx = Math.max(2, Math.ceil(lenX / maxSpan) + 1, minPtsByWeight);
+        recNy = 1;
+        recNx = Math.max(2, Math.ceil(lenX / maxSpan) + 1, minPtsByWeight);
       } else {
-        nx = lenX >= 0.8 ? Math.max(2, Math.ceil(lenX / maxSpan) + 1) : 1;
-        ny = widY >= 0.8 ? Math.max(2, Math.ceil(widY / maxSpan) + 1) : 1;
-        while (nx * ny < minPtsByWeight) {
-          if (lenX / nx >= widY / ny) nx++;
-          else ny++;
+        recNx = lenX >= 0.8 ? Math.max(2, Math.ceil(lenX / maxSpan) + 1) : 1;
+        recNy = widY >= 0.8 ? Math.max(2, Math.ceil(widY / maxSpan) + 1) : 1;
+        while (recNx * recNy < minPtsByWeight) {
+          if (lenX / recNx >= widY / recNy) recNx++;
+          else recNy++;
         }
       }
+      const recommendedPoints = recNx * recNy;
 
-      // Compute usable pick-point span (small inset for realistic truss pick points, respecting 0.60m clearance)
-      const insetX = nx > 1 ? Math.min(0.4, lenX * 0.08) : 0;
-      const insetY = ny > 1 ? Math.min(0.3, widY * 0.08) : 0;
-      const spanX = Math.max(nx > 1 ? (nx - 1) * MIN_BEAM_CLEARANCE : 0, lenX - insetX * 2);
-      const spanY = Math.max(ny > 1 ? (ny - 1) * MIN_HOIST_CLEARANCE : 0, widY - insetY * 2);
-
-      // Generate coordinates
-      const rawPoints = [];
-      let pIdx = 1;
-      for (let iy = 0; iy < ny; iy++) {
-        const yOff = ny === 1 ? 0 : (-spanY / 2) + (iy / (ny - 1)) * spanY;
-        const absY = clamp(round2(centerY + yOff), 0.1, VENUE_WID_Y - 0.1);
-        for (let ix = 0; ix < nx; ix++) {
-          const xOff = nx === 1 ? 0 : (-spanX / 2) + (ix / (nx - 1)) * spanX;
-          const absX = clamp(round1(centerX + xOff), BEAM_MIN_X, BEAM_MAX_X);
-          const zone = clamp(Math.floor(absY / ZONE_WIDTH_M) + 1, 1, 5);
-          const localY = clamp(round2(absY - (zone - 1) * ZONE_WIDTH_M), 0, ZONE_WIDTH_M);
-          rawPoints.push({
-            label: `P${pIdx++}`,
-            x: absX,
-            absY,
-            zone,
-            localY,
-            origX: absX,
-            origAbsY: absY,
-            origZone: zone,
-            origLocalY: localY,
-            dxFromOrig: 0,
-            dyFromOrig: 0,
-            isAdjusted: false,
-            hoistId: null,
-            beamId: null,
-            swl,
-            loadKg: 0,
-            utilPct: 0,
-            status: 'safe'
-          });
-        }
+      // Sync manual input defaults when in auto mode so switching to manual starts from recommended values
+      if (pointMode === 'auto') {
+        const mtEl = document.getElementById('lcManualTotal');
+        const mnxEl = document.getElementById('lcManualNx');
+        const mnyEl = document.getElementById('lcManualNy');
+        if (mtEl) mtEl.value = String(clamp(recommendedPoints, 1, 25));
+        if (mnxEl) mnxEl.value = String(clamp(recNx, 1, 5));
+        if (mnyEl) mnyEl.value = String(clamp(recNy, 1, 5));
       }
+
+      // 2. Generate relative offsets [{xOff, yOff}] according to pointMode
+      let nx = recNx;
+      let ny = recNy;
+      let layoutDesc = `${nx} × ${ny} 陣列`;
+      const relOffsets = [];
+
+      const buildGridOffsets = (gx, gy) => {
+        const insetX = gx > 1 ? Math.min(0.4, lenX * 0.08) : 0;
+        const insetY = gy > 1 ? Math.min(0.3, widY * 0.08) : 0;
+        const spanX = Math.max(gx > 1 ? (gx - 1) * MIN_BEAM_CLEARANCE : 0, lenX - insetX * 2);
+        const spanY = Math.max(gy > 1 ? (gy - 1) * MIN_HOIST_CLEARANCE : 0, widY - insetY * 2);
+        for (let iy = 0; iy < gy; iy++) {
+          const yOff = gy === 1 ? 0 : (-spanY / 2) + (iy / (gy - 1)) * spanY;
+          for (let ix = 0; ix < gx; ix++) {
+            const xOff = gx === 1 ? 0 : (-spanX / 2) + (ix / (gx - 1)) * spanX;
+            relOffsets.push({ xOff, yOff });
+          }
+        }
+      };
+
+      if (pointMode === 'manual_grid') {
+        nx = clamp(parseInt(document.getElementById('lcManualNx')?.value, 10) || 2, 1, 5);
+        ny = clamp(parseInt(document.getElementById('lcManualNy')?.value, 10) || 2, 1, 5);
+        layoutDesc = `手動 ${nx} × ${ny} 陣列`;
+        buildGridOffsets(nx, ny);
+      } else if (pointMode === 'manual_total') {
+        const targetN = clamp(parseInt(document.getElementById('lcManualTotal')?.value, 10) || recommendedPoints, 1, 25);
+        if (shape === 'linear' || targetN === 1) {
+          nx = targetN;
+          ny = 1;
+          layoutDesc = targetN === 1 ? '手動單點' : `手動 ${targetN} 點直線`;
+          buildGridOffsets(nx, ny);
+        } else if (targetN === 2) {
+          if (lenX >= widY) { nx = 2; ny = 1; } else { nx = 1; ny = 2; }
+          layoutDesc = `手動 2 點 (${nx}×${ny})`;
+          buildGridOffsets(nx, ny);
+        } else if (targetN === 3) {
+          // Balanced isosceles triangle (2 on one side, 1 centered on opposite side)
+          const insetX = Math.min(0.4, lenX * 0.08);
+          const insetY = Math.min(0.3, widY * 0.08);
+          const spanX = Math.max(MIN_BEAM_CLEARANCE, lenX - insetX * 2);
+          const spanY = Math.max(MIN_HOIST_CLEARANCE, widY - insetY * 2);
+          nx = 2; ny = 2;
+          layoutDesc = '手動 3 點三角';
+          if (lenX >= widY) {
+            relOffsets.push({ xOff: -spanX / 2, yOff: -spanY / 2 });
+            relOffsets.push({ xOff: spanX / 2, yOff: -spanY / 2 });
+            relOffsets.push({ xOff: 0, yOff: spanY / 2 });
+          } else {
+            relOffsets.push({ xOff: -spanX / 2, yOff: -spanY / 2 });
+            relOffsets.push({ xOff: -spanX / 2, yOff: spanY / 2 });
+            relOffsets.push({ xOff: spanX / 2, yOff: 0 });
+          }
+        } else if (targetN === 5) {
+          // Classic 5-point hang: 4 corners + 1 center
+          const insetX = Math.min(0.4, lenX * 0.08);
+          const insetY = Math.min(0.3, widY * 0.08);
+          const spanX = Math.max(2 * MIN_BEAM_CLEARANCE, lenX - insetX * 2);
+          const spanY = Math.max(2 * MIN_HOIST_CLEARANCE, widY - insetY * 2);
+          nx = 3; ny = 3;
+          layoutDesc = '手動 5 點 (四角+中)';
+          relOffsets.push({ xOff: -spanX / 2, yOff: -spanY / 2 });
+          relOffsets.push({ xOff: spanX / 2, yOff: -spanY / 2 });
+          relOffsets.push({ xOff: 0, yOff: 0 });
+          relOffsets.push({ xOff: -spanX / 2, yOff: spanY / 2 });
+          relOffsets.push({ xOff: spanX / 2, yOff: spanY / 2 });
+        } else {
+          // Try exact clean factorization (gx <= 5, gy <= 5) best matching object aspect ratio
+          const aspect = lenX / Math.max(0.2, widY);
+          let bestPair = null;
+          let bestScore = Infinity;
+          for (let gx = 1; gx <= 5; gx++) {
+            if (targetN % gx !== 0) continue;
+            const gy = targetN / gx;
+            if (gy > 5) continue;
+            const ratioErr = Math.abs(Math.log((gx / gy) / aspect));
+            if (ratioErr < bestScore) {
+              bestScore = ratioErr;
+              bestPair = [gx, gy];
+            }
+          }
+          if (bestPair) {
+            nx = bestPair[0];
+            ny = bestPair[1];
+            layoutDesc = `手動 ${nx} × ${ny} 陣列`;
+            buildGridOffsets(nx, ny);
+          } else {
+            // Balanced multi-row layout with max 5 points per row
+            const rows = Math.max(2, Math.ceil(targetN / 5), Math.min(5, Math.round(Math.sqrt(targetN / aspect))));
+            const basePerRow = Math.floor(targetN / rows);
+            const extraRows = targetN % rows;
+            const rowCounts = [];
+            for (let r = 0; r < rows; r++) {
+              rowCounts.push(basePerRow + (r < extraRows ? 1 : 0));
+            }
+            const maxRowN = Math.max(...rowCounts);
+            nx = maxRowN;
+            ny = rows;
+            layoutDesc = `手動 ${targetN} 點 (${rowCounts.join('+')})`;
+            const insetX = maxRowN > 1 ? Math.min(0.4, lenX * 0.08) : 0;
+            const insetY = rows > 1 ? Math.min(0.3, widY * 0.08) : 0;
+            const spanY = Math.max(rows > 1 ? (rows - 1) * MIN_HOIST_CLEARANCE : 0, widY - insetY * 2);
+            for (let iy = 0; iy < rows; iy++) {
+              const cnt = rowCounts[iy];
+              const yOff = rows === 1 ? 0 : (-spanY / 2) + (iy / (rows - 1)) * spanY;
+              const spanX = Math.max(cnt > 1 ? (cnt - 1) * MIN_BEAM_CLEARANCE : 0, lenX - insetX * 2);
+              for (let ix = 0; ix < cnt; ix++) {
+                const xOff = cnt === 1 ? 0 : (-spanX / 2) + (ix / (cnt - 1)) * spanX;
+                relOffsets.push({ xOff, yOff });
+              }
+            }
+          }
+        }
+      } else {
+        // Automatic recommended layout
+        buildGridOffsets(nx, ny);
+      }
+
+      // 3. Convert relative offsets into venue coordinates
+      const rawPoints = relOffsets.map((o, idx) => {
+        const absX = clamp(round1(centerX + o.xOff), BEAM_MIN_X, BEAM_MAX_X);
+        const absY = clamp(round2(centerY + o.yOff), 0.1, VENUE_WID_Y - 0.1);
+        const zone = clamp(Math.floor(absY / ZONE_WIDTH_M) + 1, 1, 5);
+        const localY = clamp(round2(absY - (zone - 1) * ZONE_WIDTH_M), 0, ZONE_WIDTH_M);
+        return {
+          label: `P${idx + 1}`,
+          x: absX,
+          absY,
+          zone,
+          localY,
+          origX: absX,
+          origAbsY: absY,
+          origZone: zone,
+          origLocalY: localY,
+          dxFromOrig: 0,
+          dyFromOrig: 0,
+          isAdjusted: false,
+          hoistId: null,
+          beamId: null,
+          swl,
+          loadKg: 0,
+          utilPct: 0,
+          status: 'safe'
+        };
+      });
 
       const cogAbsX = centerX + cogX;
       const cogAbsY = centerY + cogY;
@@ -1864,6 +2015,7 @@
         name, shape, lenX, widY, weight,
         centerX, centerY, cogAbsX, cogAbsY,
         swl, safetyPct, maxSpan,
+        pointMode, recommendedPoints, layoutDesc,
         nx, ny, totalPoints: rawPoints.length,
         maxPointLoad: 0,
         hasOverload: false,
@@ -1878,7 +2030,8 @@
 
       renderLoadCalcResult();
       renderSVG();
-      showToast(`已計算建議方案：共需 ${rawPoints.length} 個吊點（最高單點 ${ui.loadCalc.result.maxPointLoad.toFixed(1)}kg）`, ui.loadCalc.result.hasOverload ? 'warning' : 'success');
+      const modeTag = pointMode === 'auto' ? '建議方案' : '手動設定';
+      showToast(`已計算${modeTag}：共 ${rawPoints.length} 個吊點（最高單點 ${ui.loadCalc.result.maxPointLoad.toFixed(1)}kg）`, ui.loadCalc.result.hasOverload ? 'warning' : 'success');
     }
 
     // Exact 2D Planar Static Equilibrium Solver (supports symmetric & arbitrary shifted asymmetric points)
@@ -2077,13 +2230,25 @@
       const maxPct = typeof res.maxUtilPct === 'number' ? res.maxUtilPct : round1((res.maxPointLoad / res.swl) * 100);
       const maxColor = res.hasOverload ? 'text-rose-400' : (res.maxPointLoad > res.swl * res.safetyPct ? 'text-amber-300' : 'text-emerald-300');
 
+      const isManualMode = res.pointMode && res.pointMode !== 'auto';
+      const recPts = res.recommendedPoints || res.totalPoints;
+
       container.innerHTML = `
         <div class="bg-slate-800/90 border ${res.appliedToPlanB ? 'border-amber-500/50' : 'border-indigo-500/40'} rounded-xl p-3 space-y-2.5 text-xs">
           <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-700/70">
-              <div class="text-[10px] text-slate-400">${res.appliedToPlanB ? 'Plan B 吊點數' : '建議吊點數'}</div>
-              <div class="text-base font-bold font-mono text-indigo-300">${res.totalPoints} 點</div>
-              <div class="text-[10px] font-mono text-slate-500">${res.adjustedCount > 0 ? `已調動 ${res.adjustedCount} 點` : `${res.nx} × ${res.ny} 陣列`}</div>
+            <div class="bg-slate-900/80 rounded-lg p-2 border ${isManualMode ? 'border-indigo-400/60' : 'border-slate-700/70'}">
+              <div class="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+                <span>${res.appliedToPlanB ? 'Plan B 吊點' : (isManualMode ? '手動吊點數' : '建議吊點數')}</span>
+                ${isManualMode ? `<button id="btnQuickAutoPts" class="text-[9px] px-1 rounded bg-slate-800 hover:bg-indigo-700 text-indigo-300 border border-indigo-500/40 transition" title="切回自動建議 (${recPts}點)">自動</button>` : ''}
+              </div>
+              <div class="flex items-center justify-center gap-1 my-0.5">
+                <button id="btnQuickDecPts" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-mono text-xs leading-none transition" title="減少 1 個吊點">−</button>
+                <span class="text-base font-bold font-mono text-indigo-300 px-0.5">${res.totalPoints}</span>
+                <button id="btnQuickIncPts" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-mono text-xs leading-none transition" title="增加 1 個吊點">+</button>
+              </div>
+              <div class="text-[10px] font-mono text-slate-500 truncate" title="${escapeHtml(res.layoutDesc || `${res.nx} × ${res.ny} 陣列`)}">
+                ${res.adjustedCount > 0 ? `已調動 ${res.adjustedCount} 點` : (isManualMode && recPts !== res.totalPoints ? `建議 ${recPts} 點` : escapeHtml(res.layoutDesc || `${res.nx} × ${res.ny} 陣列`))}
+              </div>
             </div>
             <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-700/70">
               <div class="text-[10px] text-slate-400">最高單點受力</div>
@@ -2183,6 +2348,34 @@
 
       const applyBtn = document.getElementById('btnApplyCalcToPlanB');
       if (applyBtn) applyBtn.addEventListener('click', applyLoadCalcToPlanB);
+
+      const quickStepPoints = (delta) => {
+        const nextTotal = clamp((res.totalPoints || 4) + delta, 1, 25);
+        const modeSel = document.getElementById('lcPointMode');
+        const totalInp = document.getElementById('lcManualTotal');
+        if (modeSel) {
+          modeSel.value = 'manual_total';
+          updateLoadCalcPointModeUI();
+        }
+        if (totalInp) totalInp.value = String(nextTotal);
+        calculateObjectRiggingPlan();
+      };
+      const quickDecBtn = document.getElementById('btnQuickDecPts');
+      if (quickDecBtn) quickDecBtn.addEventListener('click', () => quickStepPoints(-1));
+      const quickIncBtn = document.getElementById('btnQuickIncPts');
+      if (quickIncBtn) quickIncBtn.addEventListener('click', () => quickStepPoints(1));
+      const quickAutoBtn = document.getElementById('btnQuickAutoPts');
+      if (quickAutoBtn) {
+        quickAutoBtn.addEventListener('click', () => {
+          const modeSel = document.getElementById('lcPointMode');
+          if (modeSel) {
+            modeSel.value = 'auto';
+            updateLoadCalcPointModeUI();
+          }
+          calculateObjectRiggingPlan();
+        });
+      }
+
       const recalcBtn = document.getElementById('btnRecalcPlanBLoads');
       if (recalcBtn) {
         recalcBtn.addEventListener('click', () => {
@@ -4382,6 +4575,39 @@
       if (!ui.loadCalc.result) calculateObjectRiggingPlan();
     });
     document.getElementById('btnCalcRiggingPoints').addEventListener('click', calculateObjectRiggingPlan);
+
+    function updateLoadCalcPointModeUI() {
+      const mode = document.getElementById('lcPointMode')?.value || 'auto';
+      const totalWrap = document.getElementById('lcManualTotalWrap');
+      const gridWrap = document.getElementById('lcManualGridWrap');
+      if (totalWrap) totalWrap.classList.toggle('hidden', mode !== 'manual_total');
+      if (gridWrap) gridWrap.classList.toggle('hidden', mode !== 'manual_grid');
+    }
+
+    document.getElementById('lcPointMode').addEventListener('change', () => {
+      updateLoadCalcPointModeUI();
+      if (ui.loadCalc.result) calculateObjectRiggingPlan();
+    });
+    document.getElementById('btnLcTotalDec').addEventListener('click', () => {
+      const inp = document.getElementById('lcManualTotal');
+      inp.value = String(clamp((parseInt(inp.value, 10) || 4) - 1, 1, 25));
+      calculateObjectRiggingPlan();
+    });
+    document.getElementById('btnLcTotalInc').addEventListener('click', () => {
+      const inp = document.getElementById('lcManualTotal');
+      inp.value = String(clamp((parseInt(inp.value, 10) || 4) + 1, 1, 25));
+      calculateObjectRiggingPlan();
+    });
+    ['lcManualTotal', 'lcManualNx', 'lcManualNy'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', () => {
+        const maxVal = id === 'lcManualTotal' ? 25 : 5;
+        el.value = String(clamp(parseInt(el.value, 10) || 1, 1, maxVal));
+        calculateObjectRiggingPlan();
+      });
+    });
+    updateLoadCalcPointModeUI();
+
     document.getElementById('lcShowOverlay').addEventListener('change', (e) => {
       ui.loadCalc.showOverlay = e.target.checked;
       renderSVG();
